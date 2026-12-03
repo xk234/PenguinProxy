@@ -37,6 +37,44 @@ let snowInstance = null;
 
 let appBasePath = "";
 let bareMuxConnection = null;
+let configuredWisp = null;
+let transportSetupQueue = Promise.resolve();
+
+async function setWispTransport(wisp) {
+  if (!bareMuxConnection) {
+    throw new Error("The proxy connection is not ready yet. Please try again.");
+  }
+
+  // Serialize transport changes and avoid rebuilding the same transport on
+  // every navigation. BareMux owns one shared transport for all tabs.
+  const setup = transportSetupQueue.then(async () => {
+    if (configuredWisp === wisp) return;
+
+    let timeoutId;
+    try {
+      await Promise.race([
+        bareMuxConnection.setTransport(
+          "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
+          [{ wisp }],
+        ),
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("BareMux transport setup timed out.")),
+            30000,
+          );
+        }),
+      ]);
+      configuredWisp = wisp;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  });
+
+  // Keep the queue usable after a failed setup while still returning the
+  // original rejection to the caller.
+  transportSetupQueue = setup.catch(() => {});
+  return setup;
+}
 
 const APP_WISP_URLS = [REEYUKI_WISP];
 const APP_DOMAINS = ["aether.bar", "hianime", "shittify"];
@@ -53,31 +91,13 @@ function wispForUrl(url) {
 
 async function ensureWispForUrl(url) {
   const wisp = wispForUrl(url);
-  if (!bareMuxConnection) {
-    throw new Error("The proxy connection is not ready yet. Please try again.");
-  }
-
-  let timeoutId;
   try {
-    await Promise.race([
-      bareMuxConnection.setTransport(
-        "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
-        [{ wisp }],
-      ),
-      new Promise((_, reject) => {
-        timeoutId = setTimeout(
-          () => reject(new Error("The proxy server took too long to initialize.")),
-          15000,
-        );
-      }),
-    ]);
+    await setWispTransport(wisp);
   } catch (error) {
     console.error("[wisp]", error);
     throw new Error(
-      `Could not initialize the proxy server (${wisp}): ${error?.message || "Unknown connection error"}`,
+      `Could not initialize the proxy transport for (${wisp}): ${error?.message || "Unknown connection error"}`,
     );
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId);
   }
 }
 
@@ -256,10 +276,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     );
     bareMuxConnection = connection;
     try {
-      await connection.setTransport(
-        "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
-        [{ wisp: wispUrl }],
-      );
+      await setWispTransport(wispUrl);
     } catch (error) {
       console.warn(
         "[wisp] Default server is unavailable; browser UI will still start.",
