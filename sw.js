@@ -58,10 +58,36 @@ self.addEventListener("fetch", (event) => {
     (async () => {
       try {
         await scramjet.loadConfig();
-        if (scramjet.route(event)) return scramjet.fetch(event);
-        return fetch(event.request);
-      } catch {
-        return fetch(event.request);
+      } catch (error) {
+        console.error("[Scramjet SW] Could not load config:", error);
+        return new Response("PenguinProxy could not initialize Scramjet: " + (error?.message || error), {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
+      }
+
+      if (scramjet.route(event)) {
+        try {
+          // Await this promise inside the try block so proxy failures are
+          // caught here instead of escaping as unhandled fetch rejections.
+          return await scramjet.fetch(event);
+        } catch (error) {
+          console.error("[Scramjet SW] Proxied request failed:", error);
+          return new Response("PenguinProxy request failed: " + (error?.message || error), {
+            status: 502,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
+        }
+      }
+
+      try {
+        return await fetch(event.request);
+      } catch (error) {
+        console.error("[Scramjet SW] Direct request failed:", error);
+        return new Response("Network request failed: " + (error?.message || error), {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
       }
     })(),
   );
@@ -174,7 +200,7 @@ scramjet.addEventListener("request", async (e) => {
         return response;
       } catch (err) {
         lastErr = err;
-        const errMsg = err.message.toLowerCase();
+        const errMsg = String(err?.message || err || "").toLowerCase();
         const isRetryable =
           errMsg.includes("connect") ||
           errMsg.includes("eof") ||
