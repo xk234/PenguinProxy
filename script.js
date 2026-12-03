@@ -2607,8 +2607,10 @@ function applyTranslationToTab(tab) {
   // Use the regular Google Translate webpage instead of silently injecting it.
   try {
     const currentUrl = String(tab.url);
-    if (!/^https?:\\/\\//i.test(currentUrl)) return;
-    if (/translate\\.google\\.com\\/translate(?:\\?|$)/i.test(currentUrl)) return;
+    let parsedUrl;
+    try { parsedUrl = new URL(currentUrl); } catch { return; }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") return;
+    if (parsedUrl.hostname === "translate.google.com" && parsedUrl.pathname === "/translate") return;
 
     const sourceUrl = tab.translationSourceUrl || currentUrl;
     tab.translationSourceUrl = sourceUrl;
