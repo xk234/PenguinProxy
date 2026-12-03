@@ -53,19 +53,38 @@ function wispForUrl(url) {
 
 async function ensureWispForUrl(url) {
   const wisp = wispForUrl(url);
-  if (!bareMuxConnection) return;
+  if (!bareMuxConnection) {
+    throw new Error("The proxy connection is not ready yet. Please try again.");
+  }
+
+  let timeoutId;
   try {
-    await bareMuxConnection.setTransport(
-      "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
-      [{ wisp }],
+    await Promise.race([
+      bareMuxConnection.setTransport(
+        "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
+        [{ wisp }],
+      ),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error("The proxy server took too long to initialize.")),
+          15000,
+        );
+      }),
+    ]);
+  } catch (error) {
+    console.error("[wisp]", error);
+    throw new Error(
+      `Could not initialize the proxy server (${wisp}): ${error?.message || "Unknown connection error"}`,
     );
-  } catch (e) {
-    console.error("[wisp]", e);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 }
 
 async function navigateWithWisp(tab, url) {
-  if (!tab) return;
+  if (!tab || !tab.frame || typeof tab.frame.go !== "function") {
+    throw new Error("The browser tab is not ready to navigate.");
+  }
   await ensureWispForUrl(url);
   tab.frame.go(url);
 }
