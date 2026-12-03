@@ -2600,7 +2600,7 @@ function applyTranslationToTab(tab) {
         new win.google.translate.TranslateElement(
           {
             pageLanguage: "auto",
-            includedLanguages: language,
+            includedLanguages: Object.keys(TRANSLATION_LANGUAGES).join(","),
             autoDisplay: false,
           },
           containerId,
