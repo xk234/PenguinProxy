@@ -1699,22 +1699,38 @@ function getActiveTab() {
   return tabs.find((t) => t.id === activeTabId);
 }
 
-function handleSubmit(url) {
+async function handleSubmit(url) {
   const tab = getActiveTab();
-  let input = url || document.getElementById("address-bar").value.trim();
-  if (!input) return;
+  const addressBar = document.getElementById("address-bar");
+  let input = String(url ?? addressBar?.value ?? "").trim();
+  if (!input || !tab) return;
+
   if (input.toLowerCase() === "penguin://music") {
     openShittify();
     return;
   }
   if (input.toLowerCase() === "penguin://movies") input = MOVIES_URL;
-  if (!input.startsWith("http")) {
-    if (input.includes(".") && !input.includes(" ")) input = "https://" + input;
-    else
+
+  if (!/^https?:\/\//i.test(input)) {
+    if (/^[\w-]+(?:\.[\w-]+)+(?:[/:?#].*)?$/i.test(input) && !/\s/.test(input)) {
+      input = "https://" + input;
+    } else {
       input = "https://search.brave.com/search?q=" + encodeURIComponent(input);
+    }
   }
-  ensureWispForUrl(input);
-  tab.frame.go(input);
+
+  try {
+    await navigateWithWisp(tab, input);
+  } catch (error) {
+    console.error("[navigation]", error);
+    tab.loading = false;
+    if (tab.skipTimeout) clearTimeout(tab.skipTimeout);
+    showIframeLoading(false);
+    const errorPanel = document.getElementById("error");
+    const errorMessage = document.getElementById("error-message");
+    if (errorMessage) errorMessage.textContent = error?.message || "Navigation failed.";
+    if (errorPanel) errorPanel.style.display = "flex";
+  }
 }
 
 function updateLoadingBar(tab, percent) {
