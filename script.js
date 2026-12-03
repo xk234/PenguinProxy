@@ -338,6 +338,7 @@ async function initializeBrowser() {
               <button id="bookmarks-btn" title="Bookmarks"><i class="fa-solid fa-star"></i></button>
               <button id="history-btn" title="History"><i class="fa-solid fa-clock-rotate-left"></i></button>
               <button id="downloads-btn" title="Downloads"><i class="fa-solid fa-download"></i></button>
+              <button id="translate-btn" title="Translate all pages"><i class="fa-solid fa-language"></i></button>
               <button id="devtools-btn" title="DevTools"><i class="fa-solid fa-code"></i></button>
               <button id="wisp-settings-btn" title="Proxy Settings"><i class="fa-solid fa-gear"></i></button>
             </div>
@@ -659,6 +660,8 @@ async function initializeBrowser() {
   document.getElementById("bookmarks-btn").onclick = openBookmarksPanel;
   document.getElementById("history-btn").onclick = openHistoryPanel;
   document.getElementById("downloads-btn").onclick = openDownloadsPanel;
+  document.getElementById("translate-btn").onclick = chooseTranslationLanguage;
+  updateTranslationButton();
 
   updateZoomLabel();
 
@@ -1622,6 +1625,7 @@ function createTab(makeActive = true) {
     if (darkModeEnabled) applyDarkModeToTab(tab);
 
     applyZoomToTab(tab);
+    applyTranslationToTab(tab);
 
     try {
       const title = frame.frame.contentWindow.document.title;
@@ -2170,6 +2174,7 @@ function exportSettings() {
     "scramjet_darkmode",
     "scramjet_darkexclusions",
     "shortcuts",
+    "penguinTranslateLanguage",
   ];
   const data = {};
   keys.forEach((k) => {
@@ -2236,6 +2241,7 @@ function resetAllData() {
     "scramjet_darkmode",
     "scramjet_darkexclusions",
     "shortcuts",
+    "penguinTranslateLanguage",
   ];
   keys.forEach((k) => localStorage.removeItem(k));
   alert("All data reset. Reloading...");
@@ -2499,6 +2505,147 @@ function applyZoomToTab(tab) {
   const inverseScale = 1 / zoomLevel;
   tab.frame.frame.style.width = `${100 * inverseScale}%`;
   tab.frame.frame.style.height = `${100 * inverseScale}%`;
+}
+
+const TRANSLATION_LANGUAGES = {
+  en: "English", es: "Spanish", fr: "French", de: "German",
+  it: "Italian", pt: "Portuguese", ja: "Japanese", ko: "Korean",
+  "zh-CN": "Chinese (Simplified)", "zh-TW": "Chinese (Traditional)",
+  ru: "Russian", ar: "Arabic", hi: "Hindi", nl: "Dutch",
+  pl: "Polish", tr: "Turkish", uk: "Ukrainian", vi: "Vietnamese",
+  th: "Thai", id: "Indonesian", sv: "Swedish", el: "Greek",
+};
+
+function updateTranslationButton() {
+  const button = document.getElementById("translate-btn");
+  if (!button) return;
+  const lang = localStorage.getItem("penguinTranslateLanguage");
+  button.title = lang && TRANSLATION_LANGUAGES[lang]
+    ? `Translate all pages to ${TRANSLATION_LANGUAGES[lang]}`
+    : "Translate all pages to a language";
+  button.classList.toggle("active", !!lang);
+}
+
+function chooseTranslationLanguage() {
+  const current = localStorage.getItem("penguinTranslateLanguage") || "en";
+  const choices = Object.entries(TRANSLATION_LANGUAGES)
+    .map(([code, name]) => `${code} = ${name}`)
+    .join("\\n");
+  const answer = prompt(
+    "Translate all pages to which language? Enter a language code:\\n\\n" +
+      choices +
+      "\\n\\nEnter OFF to turn off automatic translation.",
+    current,
+  );
+  if (answer === null) return;
+
+  const value = answer.trim();
+  if (/^off$/i.test(value)) {
+    localStorage.removeItem("penguinTranslateLanguage");
+    updateTranslationButton();
+    alert("Automatic page translation is off. Reload translated tabs to restore their original language.");
+    return;
+  }
+
+  const code = Object.keys(TRANSLATION_LANGUAGES).find(
+    (key) => key.toLowerCase() === value.toLowerCase(),
+  );
+  if (!code) {
+    alert("Unsupported language code. Choose one from the list.");
+    return;
+  }
+
+  localStorage.setItem("penguinTranslateLanguage", code);
+  updateTranslationButton();
+  tabs.forEach((tab) => applyTranslationToTab(tab));
+}
+
+function applyTranslationToTab(tab) {
+  const language = localStorage.getItem("penguinTranslateLanguage");
+  if (!language || !tab?.frame?.frame) return;
+
+  try {
+    const iframe = tab.frame.frame;
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    if (!doc || !win || !doc.documentElement) return;
+    const pageUrl = String(win.location.href || "");
+    if (!/^https?:/i.test(pageUrl) || pageUrl.includes("NT.html")) return;
+
+    const existingSelect = doc.querySelector(".goog-te-combo");
+    if (existingSelect) {
+      if (existingSelect.value !== language) {
+        existingSelect.value = language;
+        existingSelect.dispatchEvent(new win.Event("change", { bubbles: true }));
+      }
+      return;
+    }
+
+    if (doc.documentElement.dataset.penguinTranslateLoading === language) return;
+    doc.documentElement.dataset.penguinTranslateLoading = language;
+
+    const containerId = `penguin-translate-widget-${tab.id}`;
+    let container = doc.getElementById(containerId);
+    if (!container) {
+      container = doc.createElement("div");
+      container.id = containerId;
+      container.style.cssText =
+        "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;z-index:-1;";
+      (doc.body || doc.documentElement).appendChild(container);
+    }
+
+    const callbackName = `__penguinTranslateInit${tab.id}`;
+    win[callbackName] = () => {
+      try {
+        new win.google.translate.TranslateElement(
+          {
+            pageLanguage: "auto",
+            includedLanguages: language,
+            autoDisplay: false,
+          },
+          containerId,
+        );
+
+        let attempts = 0;
+        const applyChoice = () => {
+          try {
+            const select = doc.querySelector(".goog-te-combo");
+            if (select) {
+              select.value = language;
+              select.dispatchEvent(new win.Event("change", { bubbles: true }));
+              return;
+            }
+          } catch (error) {
+            console.warn("[translate] Could not apply language in tab", tab.id, error);
+            return;
+          }
+          if (++attempts < 40) setTimeout(applyChoice, 250);
+          else console.warn("[translate] Translation menu did not initialize for tab", tab.id);
+        };
+        applyChoice();
+      } catch (error) {
+        console.warn("[translate] Widget initialization failed in tab", tab.id, error);
+      }
+    };
+
+    let script = doc.getElementById("penguin-google-translate-script");
+    if (!script) {
+      script = doc.createElement("script");
+      script.id = "penguin-google-translate-script";
+      script.src =
+        "https://translate.google.com/translate_a/element.js?cb=" +
+        encodeURIComponent(callbackName);
+      script.onerror = () => {
+        delete doc.documentElement.dataset.penguinTranslateLoading;
+        console.warn("[translate] Google Translate could not be loaded in tab", tab.id);
+      };
+      (doc.head || doc.documentElement).appendChild(script);
+    } else if (win.google?.translate?.TranslateElement) {
+      win[callbackName]();
+    }
+  } catch (error) {
+    console.warn("[translate] This page did not allow translation injection.", error);
+  }
 }
 
 function injectAudioDetector(iframe) {
