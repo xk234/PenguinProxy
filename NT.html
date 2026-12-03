@@ -4,7 +4,6 @@
     <meta charset="UTF-8" />
     <title>New Tab</title>
 
-    <script src="/s/text.js"></script>
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
@@ -416,10 +415,22 @@
 
     <script>
       const $ = (s) => document.querySelector(s);
+      let navigationFallbackTimer = null;
       const nav = (url) => {
-        $("#loader").classList.add("show");
+        const loader = $("#loader");
+        loader?.classList.add("show");
+        if (navigationFallbackTimer) clearTimeout(navigationFallbackTimer);
+        // If the proxy never commits the navigation, don't trap the New Tab
+        // page behind an infinite spinner.
+        navigationFallbackTimer = setTimeout(() => {
+          loader?.classList.remove("show");
+          navigationFallbackTimer = null;
+        }, 15000);
         window.parent?.postMessage({ type: "navigate", url }, "*");
       };
+      window.addEventListener("pagehide", () => {
+        if (navigationFallbackTimer) clearTimeout(navigationFallbackTimer);
+      });
 
       function updateDate() {
         const now = new Date();
