@@ -85,8 +85,40 @@ async function navigateWithWisp(tab, url) {
   if (!tab || !tab.frame || typeof tab.frame.go !== "function") {
     throw new Error("The browser tab is not ready to navigate.");
   }
-  await ensureWispForUrl(url);
-  tab.frame.go(url);
+
+  if (tab.navigationTimeout) clearTimeout(tab.navigationTimeout);
+  tab.loading = true;
+  tab.url = url;
+  if (tab.id === activeTabId) showIframeLoading(true, url);
+  updateTabsUI();
+
+  try {
+    await ensureWispForUrl(url);
+    tab.frame.go(url);
+  } catch (error) {
+    tab.loading = false;
+    if (tab.id === activeTabId) showIframeLoading(false);
+    throw error;
+  }
+
+  // Some proxy failures never produce an iframe load event. Recover the UI
+  // and show a useful error instead of leaving the tab stuck indefinitely.
+  tab.navigationTimeout = setTimeout(() => {
+    if (!tab.loading) return;
+    tab.loading = false;
+    tab.navigationTimeout = null;
+    if (tab.id === activeTabId) {
+      showIframeLoading(false);
+      const panel = document.getElementById("error");
+      const message = document.getElementById("error-message");
+      if (message) {
+        message.textContent =
+          "The page did not finish loading. The proxy may be unavailable; try again or change the Wisp server in Settings.";
+      }
+      if (panel) panel.style.display = "flex";
+    }
+    updateTabsUI();
+  }, 30000);
 }
 
 let bookmarks = [];
@@ -610,6 +642,8 @@ async function initializeBrowser() {
       const tab = getActiveTab();
       if (tab) {
         tab.loading = false;
+        if (tab.navigationTimeout) clearTimeout(tab.navigationTimeout);
+        tab.navigationTimeout = null;
         showIframeLoading(false);
       }
     };
@@ -1495,6 +1529,7 @@ function createTab(makeActive = true) {
     loading: false,
     favicon: null,
     skipTimeout: null,
+    navigationTimeout: null,
     isPlayingAudio: false,
   };
 
@@ -1544,6 +1579,8 @@ function createTab(makeActive = true) {
   frame.frame.addEventListener("load", () => {
     tab.loading = false;
     if (tab.skipTimeout) clearTimeout(tab.skipTimeout);
+    if (tab.navigationTimeout) clearTimeout(tab.navigationTimeout);
+    tab.navigationTimeout = null;
     if (tab.id === activeTabId) showIframeLoading(false);
 
     injectAudioDetector(frame.frame);
@@ -1635,6 +1672,7 @@ function closeTab(tabId) {
   const idx = tabs.findIndex((t) => t.id === tabId);
   if (idx === -1) return;
   if (tabs[idx].skipTimeout) clearTimeout(tabs[idx].skipTimeout);
+  if (tabs[idx].navigationTimeout) clearTimeout(tabs[idx].navigationTimeout);
   tabs[idx].frame.frame.remove();
   tabs.splice(idx, 1);
   if (activeTabId === tabId) {
@@ -1746,6 +1784,8 @@ async function handleSubmit(url) {
     console.error("[navigation]", error);
     tab.loading = false;
     if (tab.skipTimeout) clearTimeout(tab.skipTimeout);
+    if (tab.navigationTimeout) clearTimeout(tab.navigationTimeout);
+    tab.navigationTimeout = null;
     showIframeLoading(false);
     const errorPanel = document.getElementById("error");
     const errorMessage = document.getElementById("error-message");
