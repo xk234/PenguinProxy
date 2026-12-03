@@ -2530,11 +2530,11 @@ function chooseTranslationLanguage() {
   const current = localStorage.getItem("penguinTranslateLanguage") || "en";
   const choices = Object.entries(TRANSLATION_LANGUAGES)
     .map(([code, name]) => `${code} = ${name}`)
-    .join("\\n");
+    .join("\n");
   const answer = prompt(
-    "Translate all pages to which language? Enter a language code:\\n\\n" +
+    "Translate all pages to which language? Enter a language code:\n\n" +
       choices +
-      "\\n\\nEnter OFF to turn off automatic translation.",
+      "\n\nEnter OFF to turn off automatic translation.",
     current,
   );
   if (answer === null) return;
@@ -2597,6 +2597,8 @@ function applyTranslationToTab(tab) {
     const callbackName = `__penguinTranslateInit${tab.id}`;
     win[callbackName] = () => {
       try {
+        const activeLanguage =
+          localStorage.getItem("penguinTranslateLanguage") || language;
         new win.google.translate.TranslateElement(
           {
             pageLanguage: "auto",
@@ -2611,7 +2613,7 @@ function applyTranslationToTab(tab) {
           try {
             const select = doc.querySelector(".goog-te-combo");
             if (select) {
-              select.value = language;
+              select.value = activeLanguage;
               select.dispatchEvent(new win.Event("change", { bubbles: true }));
               return;
             }
