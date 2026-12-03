@@ -2534,7 +2534,7 @@ function chooseTranslationLanguage() {
   const answer = prompt(
     "Translate all pages to which language? Enter a language code:\n\n" +
       choices +
-      "\n\nEnter OFF to turn off automatic translation.",
+      "\n\nEnter OFF to restore original pages.",
     current,
   );
   if (answer === null) return;
@@ -2543,7 +2543,15 @@ function chooseTranslationLanguage() {
   if (/^off$/i.test(value)) {
     localStorage.removeItem("penguinTranslateLanguage");
     updateTranslationButton();
-    alert("Automatic page translation is off. Reload translated tabs to restore their original language.");
+    tabs.forEach((tab) => {
+      if (tab.translationSourceUrl) {
+        const originalUrl = tab.translationSourceUrl;
+        tab.translationSourceUrl = null;
+        navigateWithWisp(tab, originalUrl).catch((error) =>
+          console.warn("[translate] Could not restore original page", error),
+        );
+      }
+    });
     return;
   }
 
@@ -2560,93 +2568,45 @@ function chooseTranslationLanguage() {
   tabs.forEach((tab) => applyTranslationToTab(tab));
 }
 
+function updateTranslationButton() {
+  const button = document.getElementById("translate-btn");
+  if (!button) return;
+  const lang = localStorage.getItem("penguinTranslateLanguage");
+  button.title = lang && TRANSLATION_LANGUAGES[lang]
+    ? `Translate all pages to ${TRANSLATION_LANGUAGES[lang]}`
+    : "Translate all pages to a language";
+  button.classList.toggle("active", !!lang);
+}
+
 function applyTranslationToTab(tab) {
   const language = localStorage.getItem("penguinTranslateLanguage");
-  if (!language || !tab?.frame?.frame) return;
+  if (!language || !tab?.frame || !tab.url) return;
 
+  // Google’s legacy in-page widget frequently fails inside proxied iframes.
+  // Use the regular Google Translate webpage instead of silently injecting it.
   try {
-    const iframe = tab.frame.frame;
-    const doc = iframe.contentDocument;
-    const win = iframe.contentWindow;
-    if (!doc || !win || !doc.documentElement) return;
-    const pageUrl = String(win.location.href || "");
-    if (!/^https?:/i.test(pageUrl) || pageUrl.includes("NT.html")) return;
+    const currentUrl = String(tab.url);
+    if (!/^https?:\\/\\//i.test(currentUrl)) return;
+    if (/translate\\.google\\.com\\/translate(?:\\?|$)/i.test(currentUrl)) return;
 
-    const existingSelect = doc.querySelector(".goog-te-combo");
-    if (existingSelect) {
-      if (existingSelect.value !== language) {
-        existingSelect.value = language;
-        existingSelect.dispatchEvent(new win.Event("change", { bubbles: true }));
-      }
-      return;
-    }
+    const sourceUrl = tab.translationSourceUrl || currentUrl;
+    tab.translationSourceUrl = sourceUrl;
+    const translatedUrl =
+      "https://translate.google.com/translate?sl=auto&tl=" +
+      encodeURIComponent(language) +
+      "&u=" +
+      encodeURIComponent(sourceUrl);
 
-    if (doc.documentElement.dataset.penguinTranslateLoading === language) return;
-    doc.documentElement.dataset.penguinTranslateLoading = language;
-
-    const containerId = `penguin-translate-widget-${tab.id}`;
-    let container = doc.getElementById(containerId);
-    if (!container) {
-      container = doc.createElement("div");
-      container.id = containerId;
-      container.style.cssText =
-        "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;z-index:-1;";
-      (doc.body || doc.documentElement).appendChild(container);
-    }
-
-    const callbackName = `__penguinTranslateInit${tab.id}`;
-    win[callbackName] = () => {
-      try {
-        const activeLanguage =
-          localStorage.getItem("penguinTranslateLanguage") || language;
-        new win.google.translate.TranslateElement(
-          {
-            pageLanguage: "auto",
-            includedLanguages: Object.keys(TRANSLATION_LANGUAGES).join(","),
-            autoDisplay: false,
-          },
-          containerId,
-        );
-
-        let attempts = 0;
-        const applyChoice = () => {
-          try {
-            const select = doc.querySelector(".goog-te-combo");
-            if (select) {
-              select.value = activeLanguage;
-              select.dispatchEvent(new win.Event("change", { bubbles: true }));
-              return;
-            }
-          } catch (error) {
-            console.warn("[translate] Could not apply language in tab", tab.id, error);
-            return;
-          }
-          if (++attempts < 40) setTimeout(applyChoice, 250);
-          else console.warn("[translate] Translation menu did not initialize for tab", tab.id);
-        };
-        applyChoice();
-      } catch (error) {
-        console.warn("[translate] Widget initialization failed in tab", tab.id, error);
-      }
-    };
-
-    let script = doc.getElementById("penguin-google-translate-script");
-    if (!script) {
-      script = doc.createElement("script");
-      script.id = "penguin-google-translate-script";
-      script.src =
-        "https://translate.google.com/translate_a/element.js?cb=" +
-        encodeURIComponent(callbackName);
-      script.onerror = () => {
-        delete doc.documentElement.dataset.penguinTranslateLoading;
-        console.warn("[translate] Google Translate could not be loaded in tab", tab.id);
-      };
-      (doc.head || doc.documentElement).appendChild(script);
-    } else if (win.google?.translate?.TranslateElement) {
-      win[callbackName]();
+    if (currentUrl !== translatedUrl) {
+      navigateWithWisp(tab, translatedUrl).catch((error) => {
+        console.warn("[translate] Could not open translated page", error);
+        if (tab.id === activeTabId) {
+          alert("Could not open Google Translate. The translation website may be blocked by this network or proxy.");
+        }
+      });
     }
   } catch (error) {
-    console.warn("[translate] This page did not allow translation injection.", error);
+    console.warn("[translate] Could not prepare translated page", error);
   }
 }
 
