@@ -106,6 +106,11 @@ async function navigateWithWisp(tab, url) {
     throw new Error("The browser tab is not ready to navigate.");
   }
 
+  // Keep the original URL while navigating within Google's translated-site
+  // wrapper. A normal navigation starts a new page and must not reuse the
+  // previous tab's source URL.
+  if (!isGoogleTranslateUrl(url)) tab.translationSourceUrl = null;
+
   if (tab.navigationTimeout) clearTimeout(tab.navigationTimeout);
   tab.loading = true;
   tab.url = url;
@@ -2586,7 +2591,7 @@ function chooseTranslationLanguage() {
 
   localStorage.setItem("penguinTranslateLanguage", code);
   updateTranslationButton();
-  tabs.forEach((tab) => applyTranslationToTab(tab));
+  tabs.forEach((tab) => applyTranslationToTab(tab, true));
 }
 
 function updateTranslationButton() {
@@ -2599,21 +2604,40 @@ function updateTranslationButton() {
   button.classList.toggle("active", !!lang);
 }
 
-function applyTranslationToTab(tab) {
+function isGoogleTranslateUrl(value) {
+  try {
+    const url = new URL(String(value));
+    const host = url.hostname.toLowerCase();
+    return (
+      (host === "translate.google.com" && url.pathname.startsWith("/translate")) ||
+      host.endsWith(".translate.goog") ||
+      host === "translate.googleusercontent.com"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function applyTranslationToTab(tab, force = false) {
   const language = localStorage.getItem("penguinTranslateLanguage");
   if (!language || !tab?.frame || !tab.url) return;
 
-  // Google’s legacy in-page widget frequently fails inside proxied iframes.
-  // Use the regular Google Translate webpage instead of silently injecting it.
+  // Google redirects translate.google.com/translate to a translated-site
+  // hostname such as www-youtube-com.translate.goog. That is expected and
+  // must not be wrapped in Google Translate again on every iframe load.
   try {
     const currentUrl = String(tab.url);
     let parsedUrl;
     try { parsedUrl = new URL(currentUrl); } catch { return; }
     if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") return;
-    if (parsedUrl.hostname === "translate.google.com" && parsedUrl.pathname === "/translate") return;
 
-    const sourceUrl = tab.translationSourceUrl || currentUrl;
+    const alreadyTranslated = isGoogleTranslateUrl(currentUrl);
+    if (alreadyTranslated && !force) return;
+
+    const sourceUrl = tab.translationSourceUrl || (alreadyTranslated ? "" : currentUrl);
+    if (!sourceUrl) return;
     tab.translationSourceUrl = sourceUrl;
+
     const translatedUrl =
       "https://translate.google.com/translate?sl=auto&tl=" +
       encodeURIComponent(language) +
