@@ -1704,6 +1704,8 @@ async function handleSubmit(url) {
   const addressBar = document.getElementById("address-bar");
   let input = String(url ?? addressBar?.value ?? "").trim();
   if (!input || !tab) return;
+  const previousError = document.getElementById("error");
+  if (previousError) previousError.style.display = "none";
 
   if (input.toLowerCase() === "penguin://music") {
     openShittify();
