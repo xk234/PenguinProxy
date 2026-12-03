@@ -249,14 +249,23 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     reg.update();
 
+    // Create the connection before attempting the default Wisp. A blocked
+    // server must not prevent the New Tab and browser UI from initializing.
     const connection = new BareMux.BareMuxConnection(
       basePath + "bareworker.js",
     );
-    await connection.setTransport(
-      "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
-      [{ wisp: wispUrl }],
-    );
     bareMuxConnection = connection;
+    try {
+      await connection.setTransport(
+        "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
+        [{ wisp: wispUrl }],
+      );
+    } catch (error) {
+      console.warn(
+        "[wisp] Default server is unavailable; browser UI will still start.",
+        error,
+      );
+    }
   }
 
   const savedTheme = localStorage.getItem("selectedTheme");
