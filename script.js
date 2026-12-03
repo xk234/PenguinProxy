@@ -2553,45 +2553,15 @@ function updateTranslationButton() {
 }
 
 function chooseTranslationLanguage() {
-  const current = localStorage.getItem("penguinTranslateLanguage") || "en";
-  const choices = Object.entries(TRANSLATION_LANGUAGES)
-    .map(([code, name]) => `${code} = ${name}`)
-    .join("\n");
-  const answer = prompt(
-    "Translate all pages to which language? Enter a language code:\n\n" +
-      choices +
-      "\n\nEnter OFF to restore original pages.",
-    current,
-  );
-  if (answer === null) return;
-
-  const value = answer.trim();
-  if (/^off$/i.test(value)) {
-    localStorage.removeItem("penguinTranslateLanguage");
-    updateTranslationButton();
-    tabs.forEach((tab) => {
-      if (tab.translationSourceUrl) {
-        const originalUrl = tab.translationSourceUrl;
-        tab.translationSourceUrl = null;
-        navigateWithWisp(tab, originalUrl).catch((error) =>
-          console.warn("[translate] Could not restore original page", error),
-        );
-      }
-    });
-    return;
-  }
-
-  const code = Object.keys(TRANSLATION_LANGUAGES).find(
-    (key) => key.toLowerCase() === value.toLowerCase(),
-  );
-  if (!code) {
-    alert("Unsupported language code. Choose one from the list.");
-    return;
-  }
-
-  localStorage.setItem("penguinTranslateLanguage", code);
+  // Google Translate's translated-site proxy breaks too many sites when
+  // routed through Penguin's iframe/Wisp stack. Keep normal navigation intact.
+  localStorage.removeItem("penguinTranslateLanguage");
   updateTranslationButton();
-  tabs.forEach((tab) => applyTranslationToTab(tab, true));
+  alert(
+    "Page translation is currently disabled because Google's translated-site " +
+      "proxy interferes with normal page loading. Use your browser's built-in " +
+      "Translate option instead.",
+  );
 }
 
 function updateTranslationButton() {
@@ -2618,45 +2588,9 @@ function isGoogleTranslateUrl(value) {
   }
 }
 
-function applyTranslationToTab(tab, force = false) {
-  const language = localStorage.getItem("penguinTranslateLanguage");
-  if (!language || !tab?.frame || !tab.url) return;
-
-  // Google redirects translate.google.com/translate to a translated-site
-  // hostname such as www-youtube-com.translate.goog. That is expected and
-  // must not be wrapped in Google Translate again on every iframe load.
-  try {
-    const currentUrl = String(tab.url);
-    let parsedUrl;
-    try { parsedUrl = new URL(currentUrl); } catch { return; }
-    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") return;
-
-    const alreadyTranslated = isGoogleTranslateUrl(currentUrl);
-    if (alreadyTranslated && !force) return;
-
-    const sourceUrl = tab.translationSourceUrl || (alreadyTranslated ? "" : currentUrl);
-    if (!sourceUrl) return;
-    tab.translationSourceUrl = sourceUrl;
-
-    const translatedUrl =
-      "https://translate.google.com/translate?sl=auto&tl=" +
-      encodeURIComponent(language) +
-      "&u=" +
-      encodeURIComponent(sourceUrl);
-
-    if (currentUrl !== translatedUrl) {
-      navigateWithWisp(tab, translatedUrl).catch((error) => {
-        console.warn("[translate] Could not open translated page", error);
-        if (tab.id === activeTabId) {
-          alert("Could not open Google Translate. The translation website may be blocked by this network or proxy.");
-        }
-      });
-    }
-  } catch (error) {
-    console.warn("[translate] Could not prepare translated page", error);
-  }
+function applyTranslationToTab() {
+  // Intentionally disabled: never rewrite a page URL through Google Translate.
 }
-
 function injectAudioDetector(iframe) {
   try {
     const doc = iframe.contentDocument;
