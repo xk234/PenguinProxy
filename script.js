@@ -226,84 +226,105 @@ function addToHistory(url, title) {
 }
 
 document.addEventListener("DOMContentLoaded", async function () {
-  let basePath = location.pathname.replace(/[^/]*$/, "");
-  if (!basePath.endsWith("/")) basePath += "/";
-  appBasePath = basePath;
-  const { ScramjetController } = $scramjetLoadController();
+  const root = document.getElementById("app");
+  const withTimeout = (promise, label, ms = 20000) =>
+    Promise.race([
+      promise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error(label + " timed out after " + ms / 1000 + " seconds.")), ms),
+      ),
+    ]);
 
-  scramjet = new ScramjetController({
-    prefix: basePath + "scramjet/",
-   files: {
-  wasm: basePath + "scramjet.wasm.wasm",
-  all: basePath + "scramjet.all.js",
-  sync: basePath + "scramjet.sync.js",
-},
-  });
+  try {
+    let basePath = location.pathname.replace(/[^/]*$/, "");
+    if (!basePath.endsWith("/")) basePath += "/";
+    appBasePath = basePath;
 
-  await scramjet.init();
+    if (typeof window.$scramjetLoadController !== "function") {
+      throw new Error("Scramjet failed to load. Check that scramjet.all.js is reachable.");
+    }
 
-  if ("serviceWorker" in navigator) {
-    const reg = await navigator.serviceWorker.register(basePath + "sw.js", {
-      scope: basePath,
-      updateViaCache: "none",
+    const { ScramjetController } = window.$scramjetLoadController();
+    if (typeof ScramjetController !== "function") {
+      throw new Error("ScramjetController was not found in the Scramjet bundle.");
+    }
+
+    scramjet = new ScramjetController({
+      prefix: basePath + "scramjet/",
+      files: {
+        wasm: basePath + "scramjet.wasm.wasm",
+        all: basePath + "scramjet.all.js",
+        sync: basePath + "scramjet.sync.js",
+      },
     });
-    await navigator.serviceWorker.ready;
 
-    const wispUrl = localStorage.getItem("proxServer") || DEFAULT_WISP;
-    const wispUrls = getWispUrls(wispUrl);
-    const sw = reg.active || navigator.serviceWorker.controller;
+    await withTimeout(scramjet.init(), "Scramjet initialization");
 
-    if (sw)
-      sw.postMessage({ type: "config", wispurl: wispUrl, wispurls: wispUrls });
-
-    if (
-      navigator.serviceWorker.controller &&
-      navigator.serviceWorker.controller !== sw
-    ) {
-      navigator.serviceWorker.controller.postMessage({
-        type: "config",
-        wispurl: wispUrl,
-        wispurls: wispUrls,
-      });
-    }
-
-    reg.update();
-
-    // Create the connection before attempting the default Wisp. A blocked
-    // server must not prevent the New Tab and browser UI from initializing.
-    const connection = new BareMux.BareMuxConnection(
-      basePath + "bareworker.js",
-    );
-    bareMuxConnection = connection;
-    try {
-      await setWispTransport(wispUrl);
-    } catch (error) {
-      console.warn(
-        "[wisp] Default server is unavailable; browser UI will still start.",
-        error,
+    if ("serviceWorker" in navigator) {
+      const reg = await withTimeout(
+        navigator.serviceWorker.register(basePath + "sw.js", {
+          scope: basePath,
+          updateViaCache: "none",
+        }),
+        "Service worker registration",
       );
-    }
-  }
+      await withTimeout(navigator.serviceWorker.ready, "Service worker activation");
 
-  const savedTheme = localStorage.getItem("selectedTheme");
-  if (savedTheme && THEME_NAMES.includes(savedTheme)) applyTheme(savedTheme);
-  else applyTheme("dark");
-  if (localStorage.getItem("snowEnabled") === "true") toggleSnow(true);
-  initializeBrowser();
-  initCustomBackground();
-  applyCustomColors();
+      const currentWisp = localStorage.getItem("proxServer") || DEFAULT_WISP;
+      const wispUrls = getWispUrls(currentWisp);
+      const sw = reg.active || navigator.serviceWorker.controller;
 
-  if (new URLSearchParams(window.location.search).get("embed") === "1") {
-    const observer = new MutationObserver(() => {
-      const els = document.querySelectorAll(
-        ".flex.tabs, .flex.nav, .loading-bar-container",
-      );
-      if (els.length) {
-        els.forEach((el) => el.remove());
-        observer.disconnect();
+      if (sw) sw.postMessage({ type: "config", wispurl: currentWisp, wispurls: wispUrls });
+      if (navigator.serviceWorker.controller && navigator.serviceWorker.controller !== sw) {
+        navigator.serviceWorker.controller.postMessage({
+          type: "config",
+          wispurl: currentWisp,
+          wispurls: wispUrls,
+        });
       }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
+      reg.update();
+
+      bareMuxConnection = new BareMux.BareMuxConnection(basePath + "bareworker.js");
+      try {
+        await setWispTransport(currentWisp);
+      } catch (error) {
+        console.warn("[wisp] Default server is unavailable; browser UI will still start.", error);
+      }
+    }
+
+    const savedTheme = localStorage.getItem("selectedTheme");
+    if (savedTheme && THEME_NAMES.includes(savedTheme)) applyTheme(savedTheme);
+    else applyTheme("dark");
+    if (localStorage.getItem("snowEnabled") === "true") toggleSnow(true);
+    initializeBrowser();
+    initCustomBackground();
+    applyCustomColors();
+
+    if (new URLSearchParams(window.location.search).get("embed") === "1") {
+      const observer = new MutationObserver(() => {
+        const els = document.querySelectorAll(".flex.tabs, .flex.nav, .loading-bar-container");
+        if (els.length) {
+          els.forEach((el) => el.remove());
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+  } catch (error) {
+    console.error("[startup] Penguin failed to initialize:", error);
+    if (root) {
+      const message = String(error && error.message ? error.message : error);
+      const safeMessage = message.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+      root.innerHTML = `
+        <main style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:#090b12;color:#f4f5f7;font:14px/1.5 system-ui,sans-serif">
+          <section style="width:min(560px,100%);padding:28px;border:1px solid #303545;border-radius:18px;background:#111521;box-shadow:0 18px 60px #0008">
+            <div style="font-size:28px;margin-bottom:8px">🐧 Penguin could not start</div>
+            <p style="color:#b8c0d0">The browser interface stopped during startup. This is usually a missing or blocked script, WASM file, or service worker.</p>
+            <pre style="white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:10px;background:#080b12;color:#ffb4b4">${safeMessage}</pre>
+            <button onclick="location.reload()" style="padding:10px 16px;border:0;border-radius:9px;background:#d9e6ff;color:#111827;font-weight:600;cursor:pointer">Retry</button>
+          </section>
+        </main>`;
+    }
   }
 });
 
