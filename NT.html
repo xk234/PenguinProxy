@@ -415,6 +415,14 @@
 
     <script>
       const $ = (s) => document.querySelector(s);
+      const readStoredArray = (key) => {
+        try {
+          const value = JSON.parse(localStorage.getItem(key) || "[]");
+          return Array.isArray(value) ? value : [];
+        } catch {
+          return [];
+        }
+      };
       let navigationFallbackTimer = null;
       const nav = (url) => {
         const loader = $("#loader");
@@ -473,12 +481,14 @@
           if (!url) return;
           if (!url.startsWith("http")) url = "https://" + url;
 
-          const shortcuts = JSON.parse(
-            localStorage.getItem("shortcuts") || "[]",
-          );
-          shortcuts.push({ name, url });
-          localStorage.setItem("shortcuts", JSON.stringify(shortcuts));
-          renderCustom();
+          const shortcuts = readStoredArray("shortcuts");
+          shortcuts.push({ name: name.trim(), url });
+          try {
+            localStorage.setItem("shortcuts", JSON.stringify(shortcuts));
+            renderCustom();
+          } catch (error) {
+            alert("Couldn't save this shortcut. Browser storage may be full.");
+          }
         }
       };
 
@@ -486,17 +496,20 @@
         document
           .querySelectorAll(".custom-shortcut")
           .forEach((e) => e.remove());
-        const shortcuts = JSON.parse(localStorage.getItem("shortcuts") || "[]");
+        const shortcuts = readStoredArray("shortcuts");
         const addBtn = $("#addShortcut");
+        if (!addBtn) return;
 
         shortcuts.forEach((s) => {
+          if (!s || typeof s.url !== "string") return;
           const div = document.createElement("div");
           div.className = "shortcut custom-shortcut";
           div.dataset.url = s.url;
-          div.innerHTML = `
-          <div class="shortcut-icon"><i class="fa-solid fa-link"></i></div>
-          <span class="shortcut-label">${s.name}</span>
-        `;
+          div.innerHTML = '<div class="shortcut-icon"><i class="fa-solid fa-link"></i></div>';
+          const label = document.createElement("span");
+          label.className = "shortcut-label";
+          label.textContent = String(s.name || "Shortcut");
+          div.appendChild(label);
           addBtn.before(div);
         });
       }
@@ -505,9 +518,7 @@
         const container = document.getElementById("bookmarks-container");
         if (!container) return;
 
-        const bookmarks = JSON.parse(
-          localStorage.getItem("scramjet_bookmarks") || "[]",
-        );
+        const bookmarks = readStoredArray("scramjet_bookmarks");
         container.innerHTML = "";
 
         if (bookmarks.length === 0) {
@@ -521,10 +532,11 @@
           const div = document.createElement("div");
           div.className = "shortcut bookmark-shortcut";
           div.dataset.url = b.url;
-          div.innerHTML = `
-          <div class="shortcut-icon"><i class="fa-solid fa-star" style="color:var(--accent);"></i></div>
-          <span class="shortcut-label">${b.name}</span>
-        `;
+          div.innerHTML = '<div class="shortcut-icon"><i class="fa-solid fa-star" style="color:var(--accent);"></i></div>';
+          const label = document.createElement("span");
+          label.className = "shortcut-label";
+          label.textContent = String(b.name || "Bookmark");
+          div.appendChild(label);
           container.appendChild(div);
         });
       }
