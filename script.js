@@ -3515,63 +3515,75 @@ function openPopoutPage() {
                 const liveBody = doc.body;
                 if (!liveBody) throw new Error("The current page has no body element.");
 
-                // Reuse matching live media nodes so already-decoded images keep
-                // their loaded resource, currentSrc, and browser-managed state.
-                const imageKey = (image) => {
-                  const raw = image.getAttribute("src") || image.src || "";
-                  try { return new URL(raw, doc.baseURI).href; } catch { return raw; }
+                // Patch the existing DOM in place instead of replacing body
+                // children. Reusing nodes preserves event listeners, framework
+                // references, focus, form state, and browser-managed resources.
+                const isProtectedNode = (node) => {
+                  if (!node || node.nodeType !== 1) return false;
+                  const identity = ((node.id || "") + " " +
+                    (typeof node.className === "string" ? node.className : "")).toLowerCase();
+                  return !!node.shadowRoot || identity.includes("eruda") ||
+                    node.hasAttribute("data-eruda") || node.localName === "script";
                 };
-                const liveImages = new Map();
-                Array.from(liveBody.querySelectorAll("img")).forEach((image) => {
-                  const key = imageKey(image);
-                  if (!key) return;
-                  if (!liveImages.has(key)) liveImages.set(key, []);
-                  liveImages.get(key).push(image);
-                });
-                Array.from(parsed.body.querySelectorAll("img")).forEach((parsedImage) => {
-                  const key = imageKey(parsedImage);
-                  const matches = liveImages.get(key);
-                  const existing = matches && matches.shift();
-                  if (!existing) return;
-                  // Preserve src/srcset and the decoded image itself; update
-                  // presentation/accessibility attributes from the edited HTML.
-                  Array.from(existing.attributes).forEach((attr) => {
-                    if (!["src", "srcset"].includes(attr.name.toLowerCase())) existing.removeAttribute(attr.name);
-                  });
-                  Array.from(parsedImage.attributes).forEach((attr) => {
-                    if (!["src", "srcset"].includes(attr.name.toLowerCase())) existing.setAttribute(attr.name, attr.value);
-                  });
-                  parsedImage.replaceWith(existing);
-                });
-
-                const preserved = Array.from(liveBody.children).filter((node) => {
-                  const identity = ((node.id || "") + " " + (typeof node.className === "string" ? node.className : "")).toLowerCase();
-                  return !!node.shadowRoot || identity.includes("eruda") || node.hasAttribute("data-eruda");
-                });
-                const cloneWithLiveImages = (node) => {
-                  if (node.nodeType === 1 && node.localName === "img" && node.ownerDocument === doc) return node;
-                  if (node.nodeType === 3 || node.nodeType === 8) return doc.importNode(node, false);
-                  if (node.nodeType !== 1 && node.nodeType !== 11) return doc.importNode(node, true);
-                  const copy = node.nodeType === 11
-                    ? doc.createDocumentFragment()
-                    : doc.createElementNS(node.namespaceURI, node.nodeName);
-                  if (node.nodeType === 1) {
-                    Array.from(node.attributes).forEach((attr) => copy.setAttributeNS(attr.namespaceURI, attr.name, attr.value));
+                const sameNodeKind = (live, target) => {
+                  if (!live || !target || live.nodeType !== target.nodeType) return false;
+                  if (live.nodeType === 1) {
+                    return live.namespaceURI === target.namespaceURI &&
+                      live.localName === target.localName;
                   }
-                  Array.from(node.childNodes).forEach((child) => copy.appendChild(cloneWithLiveImages(child)));
-                  return copy;
+                  return live.nodeType === 3 || live.nodeType === 8;
                 };
-                const fragment = doc.createDocumentFragment();
-                Array.from(parsed.body.childNodes).forEach((node) => {
-                  fragment.appendChild(cloneWithLiveImages(node));
-                });
-                liveBody.replaceChildren(fragment);
-                preserved.forEach((node) => {
-                  if (!node.isConnected) liveBody.appendChild(node);
-                });
+                const syncElementAttributes = (live, target) => {
+                  Array.from(live.attributes).forEach((attr) => {
+                    if (!target.hasAttributeNS(attr.namespaceURI, attr.localName)) {
+                      live.removeAttributeNS(attr.namespaceURI, attr.localName);
+                    }
+                  });
+                  Array.from(target.attributes).forEach((attr) => {
+                    if (live.getAttributeNS(attr.namespaceURI, attr.localName) !== attr.value) {
+                      live.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+                    }
+                  });
+                };
+                const patchNode = (live, target) => {
+                  if (!sameNodeKind(live, target)) return false;
+                  if (live.nodeType === 3 || live.nodeType === 8) {
+                    if (live.nodeValue !== target.nodeValue) live.nodeValue = target.nodeValue;
+                    return true;
+                  }
+                  if (isProtectedNode(live) || isProtectedNode(target)) return true;
+                  syncElementAttributes(live, target);
+                  // Keep live input/textarea/select properties. Updating their
+                  // attributes alone must not erase what the user has typed.
+                  if (["input", "textarea", "select"].includes(live.localName)) return true;
+                  const targetChildren = Array.from(target.childNodes).filter((node) =>
+                    !(node.nodeType === 1 && node.localName === "script")
+                  );
+                  const liveChildren = Array.from(live.childNodes);
+                  let cursor = 0;
+                  for (const targetChild of targetChildren) {
+                    while (cursor < liveChildren.length && isProtectedNode(liveChildren[cursor])) cursor++;
+                    const current = liveChildren[cursor] || null;
+                    if (current && sameNodeKind(current, targetChild)) {
+                      patchNode(current, targetChild);
+                      cursor++;
+                    } else {
+                      const inserted = doc.importNode(targetChild, true);
+                      live.insertBefore(inserted, current);
+                    }
+                  }
+                  // Remove stale ordinary nodes, but leave existing scripts and
+                  // debugger-owned nodes connected and untouched.
+                  while (cursor < liveChildren.length) {
+                    const stale = liveChildren[cursor++];
+                    if (stale.parentNode === live && !isProtectedNode(stale)) stale.remove();
+                  }
+                  return true;
+                };
+                patchNode(liveBody, parsed.body);
                 cleanBlockedMarkup(doc);
                 if (parsed.title) doc.title = parsed.title;
-                setStatus("HTML applied. Matching loaded images and Eruda UI were reused; document encoding, head, and loaded scripts were left intact. Page event handlers/runtime state can still be affected.");
+                setStatus("HTML applied in place. Existing nodes, event listeners, form state, loaded scripts, and Eruda UI were preserved where possible. New scripts are not executed.");
               } else {
                 setStatus("This source type is editable, but has no live Apply operation.");
               }
@@ -3729,42 +3741,51 @@ function openPopoutPage() {
       // Fetching outside the proxied page and injecting a blob avoids that
       // module rewrite and keeps the debugger from breaking the site itself.
       const loadErudaBundle = () => {
-        if (window.__penguinErudaBundlePromise) return window.__penguinErudaBundlePromise;
-        window.__penguinErudaBundlePromise = window.fetch("https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js", {
-          mode: "cors",
-          credentials: "omit",
-          cache: "force-cache"
-        }).then((response) => {
-          if (!response.ok) throw new Error("Eruda CDN returned HTTP " + response.status);
-          return response.text();
-        }).then((source) => {
-          if (!source || source.length < 10000) throw new Error("Eruda bundle response was empty or incomplete");
-          return window.URL.createObjectURL(new window.Blob([source], { type: "text/javascript" }));
-        });
+        // Cache the source text, never a Blob URL. Blob URLs are single-use
+        // per-document resources and are revoked after each successful load.
+        if (!window.__penguinErudaBundlePromise) {
+          window.__penguinErudaBundlePromise = window.fetch("https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js", {
+            mode: "cors",
+            credentials: "omit",
+            cache: "force-cache"
+          }).then((response) => {
+            if (!response.ok) throw new Error("Eruda CDN returned HTTP " + response.status);
+            return response.text();
+          }).then((source) => {
+            if (!source || source.length < 10000) throw new Error("Eruda bundle response was empty or incomplete");
+            return source;
+          }).catch((error) => {
+            window.__penguinErudaBundlePromise = null;
+            throw error;
+          });
+        }
         return window.__penguinErudaBundlePromise;
       };
 
-      loadErudaBundle().then((bundleUrl) => {
+      loadErudaBundle().then((source) => {
+        // Every target document receives a fresh URL. Reusing a revoked URL
+        // caused Eruda to silently fail on subsequent pop-out frames/pages.
+        const bundleUrl = window.URL.createObjectURL(new window.Blob([source], { type: "text/javascript" }));
         const script = doc.createElement("script");
         script.async = true;
         script.src = bundleUrl;
+        const releaseBundleUrl = () => window.URL.revokeObjectURL(bundleUrl);
         script.onload = () => {
           win.__penguinErudaLoading = false;
           if (!initializeErudaHidden()) {
             console.warn("[Penguin Pop Out] Eruda loaded, but did not initialize in the page frame.");
           }
-          // The executed script remains loaded after revoking its object URL.
-          window.setTimeout(() => window.URL.revokeObjectURL(bundleUrl), 1000);
+          window.setTimeout(releaseBundleUrl, 1000);
         };
         script.onerror = () => {
           win.__penguinErudaLoading = false;
-          window.URL.revokeObjectURL(bundleUrl);
+          releaseBundleUrl();
           console.warn("[Penguin Pop Out] Eruda blob script could not execute in the page frame.");
         };
         const parent = doc.head || doc.documentElement;
         if (!parent) {
           win.__penguinErudaLoading = false;
-          window.URL.revokeObjectURL(bundleUrl);
+          releaseBundleUrl();
           return;
         }
         parent.appendChild(script);
