@@ -2939,16 +2939,76 @@ function toggleDevTools() {
   const win = getActiveTab()?.frame.frame.contentWindow;
   if (!win) return;
   if (win.eruda) {
-    win.eruda.show();
+    try {
+      if (!win.__penguinErudaInitialized) {
+        win.eruda.init({ useShadowDom: true, autoScale: true });
+        win.__penguinErudaInitialized = true;
+      }
+      win.eruda.show();
+    } catch (error) {
+      console.warn("[Penguin] Eruda could not open:", error);
+    }
     return;
   }
-  const script = win.document.createElement("script");
-  script.src = "https://cdn.jsdelivr.net/npm/eruda";
-  script.onload = () => {
-    win.eruda.init();
-    win.eruda.show();
+  if (win.__penguinErudaLoading) return;
+  win.__penguinErudaLoading = true;
+  const loadSource = () => {
+    if (!window.__penguinErudaBundlePromise) {
+      window.__penguinErudaBundlePromise = window.fetch("https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js", {
+        mode: "cors", credentials: "omit", cache: "force-cache"
+      }).then((response) => {
+        if (!response.ok) throw new Error("Eruda CDN returned HTTP " + response.status);
+        return response.text();
+      }).then((source) => {
+        if (!source || source.length < 10000) throw new Error("Eruda bundle response was empty or incomplete");
+        return source;
+      }).catch((error) => {
+        window.__penguinErudaBundlePromise = null;
+        throw error;
+      });
+    }
+    return window.__penguinErudaBundlePromise;
   };
-  win.document.body.appendChild(script);
+  loadSource().then((source) => {
+    const bundleUrl = window.URL.createObjectURL(new window.Blob([source], { type: "text/javascript" }));
+    const doc = win.document;
+    const script = doc.createElement("script");
+    script.async = true;
+    script.src = bundleUrl;
+    script.onload = () => {
+      win.__penguinErudaLoading = false;
+      const initialize = () => {
+        try {
+          if (!doc.body || !win.eruda) return;
+          if (!win.__penguinErudaInitialized) {
+            win.eruda.init({ useShadowDom: true, autoScale: true });
+            win.__penguinErudaInitialized = true;
+          }
+          win.eruda.show();
+        } catch (error) {
+          console.warn("[Penguin] Eruda could not initialize:", error);
+        }
+      };
+      if (doc.body) initialize();
+      else doc.addEventListener("DOMContentLoaded", initialize, { once: true });
+      window.setTimeout(() => window.URL.revokeObjectURL(bundleUrl), 1000);
+    };
+    script.onerror = () => {
+      win.__penguinErudaLoading = false;
+      window.URL.revokeObjectURL(bundleUrl);
+      console.warn("[Penguin] Eruda script could not execute in the active page.");
+    };
+    const parent = doc.head || doc.documentElement;
+    if (!parent) {
+      win.__penguinErudaLoading = false;
+      window.URL.revokeObjectURL(bundleUrl);
+      throw new Error("The active page has no script insertion point.");
+    }
+    parent.appendChild(script);
+  }).catch((error) => {
+    win.__penguinErudaLoading = false;
+    console.warn("[Penguin] Eruda could not be loaded:", error);
+  });
 }
 
 async function checkHashParameters() {
