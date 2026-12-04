@@ -339,21 +339,50 @@ document.addEventListener("DOMContentLoaded", async function () {
       );
       await withTimeout(navigator.serviceWorker.ready, "Service worker activation");
 
-      // The controller may have initialized before this page gained control of
-      // the service worker. Re-persist and explicitly broadcast the codec now,
-      // so the SW cannot keep an older/default decoder in its in-memory config.
+      // "ready" means an active registration exists, but does not guarantee
+      // this document is already controlled. Scramjet's modifyConfig only
+      // broadcasts to navigator.serviceWorker.controller, so wait for control
+      // before synchronizing the codec used by the proxy URL decoder.
+      const waitForServiceWorkerController = async () => {
+        if (navigator.serviceWorker.controller) return navigator.serviceWorker.controller;
+        await new Promise((resolve, reject) => {
+          const onChange = () => {
+            if (!navigator.serviceWorker.controller) return;
+            navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+            resolve();
+          };
+          navigator.serviceWorker.addEventListener("controllerchange", onChange);
+          setTimeout(() => {
+            navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+            if (navigator.serviceWorker.controller) resolve();
+            else reject(new Error("The active service worker did not take control of this page."));
+          }, 8000);
+        });
+        return navigator.serviceWorker.controller;
+      };
+      const controlledServiceWorker = await withTimeout(
+        waitForServiceWorkerController(),
+        "Service worker control",
+        10000,
+      );
+
       if (
         localStorage.getItem(URL_SHUFFLE_ENABLED_KEY) === "true" &&
         scramjetUrlCodec &&
         typeof scramjet.modifyConfig === "function"
       ) {
+        const codecConfig = {
+          encode: scramjetUrlCodec.encode.toString(),
+          decode: scramjetUrlCodec.decode.toString(),
+        };
+        // Check the exact functions that will be serialized to the SW before
+        // persisting them. A failed round-trip should stop startup clearly.
+        const codecProbe = "https://tiktok.com/";
+        if (scramjetUrlCodec.decode(scramjetUrlCodec.encode(codecProbe)) !== codecProbe) {
+          throw new Error("The URL-shuffle codec failed its startup round-trip check.");
+        }
         await withTimeout(
-          scramjet.modifyConfig({
-            codec: {
-              encode: scramjetUrlCodec.encode.toString(),
-              decode: scramjetUrlCodec.decode.toString(),
-            },
-          }),
+          scramjet.modifyConfig({ codec: codecConfig }),
           "Scramjet URL codec synchronization",
         );
       }
