@@ -1114,6 +1114,17 @@ const THEME_VAR_KEYS = [
   "--warning",
   "--error",
   "--info",
+  "--penguin-glass-blur",
+  "--penguin-glass-opacity",
+  "--penguin-glass-saturation",
+  "--penguin-glass-border",
+  "--penguin-glass-radius",
+  "--penguin-word-color",
+  "--penguin-word-font",
+  "--penguin-word-size",
+  "--penguin-word-weight",
+  "--penguin-word-spacing",
+  "--penguin-word-shadow",
 ];
 
 const THEME_NAMES = [
@@ -1751,6 +1762,7 @@ function applyAdvancedTheme() {
   root.style.setProperty("--penguin-word-shadow", t.textShadow || "none");
   const preview = document.getElementById("penguin-wordmark-preview");
   if (preview) preview.textContent = "Penguin";
+  broadcastTheme();
 }
 
 function syncAdvancedThemeControls() {
