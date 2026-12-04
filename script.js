@@ -472,6 +472,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (savedTheme && THEME_NAMES.includes(savedTheme)) applyTheme(savedTheme);
     else applyTheme("dark");
     if (localStorage.getItem("snowEnabled") === "true") toggleSnow(true);
+    await loadAdvancedTheme();
     initializeBrowser();
     if (localStorage.getItem(NEKO_ENABLED_KEY) !== "false") startNekoPet();
     initCustomBackground();
@@ -512,6 +513,7 @@ async function initializeBrowser() {
   root.innerHTML = `
         <div class="browser-container">
           <div class="flex tabs" id="tabs-container" style="display:flex;align-items:center;">
+            <div id="penguin-brand" aria-label="Penguin">Penguin</div>
             <div id="tab-strip" style="display:flex;flex:1;overflow:auto;align-items:center;min-width:0;"></div>
             <div id="controls-slot" style="display:flex;align-items:center;flex-shrink:0;"></div>
           </div>
@@ -708,6 +710,27 @@ async function initializeBrowser() {
                     <i class="fa-solid fa-rotate-left"></i> Reset Colors
                   </button>
                 </div>
+                  <div class="category-card">
+                    <div class="category-header"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Advanced Liquid Glass Theme</span></div>
+                    <div class="penguin-theme-preview"><span id="penguin-wordmark-preview">Penguin</span><small>Live wordmark preview</small></div>
+                    <label class="penguin-theme-field"><span>Glass effect</span><input type="checkbox" data-theme-control="glassEnabled" /></label>
+                    <label class="penguin-theme-field"><span>Glass blur <output data-theme-output="blur">24px</output></span><input type="range" min="0" max="40" step="1" data-theme-control="blur" /></label>
+                    <label class="penguin-theme-field"><span>Surface opacity <output data-theme-output="opacity">64%</output></span><input type="range" min="10" max="95" step="1" data-theme-control="opacity" /></label>
+                    <label class="penguin-theme-field"><span>Color saturation <output data-theme-output="saturation">180%</output></span><input type="range" min="50" max="250" step="5" data-theme-control="saturation" /></label>
+                    <label class="penguin-theme-field"><span>Glass border <output data-theme-output="borderOpacity">35%</output></span><input type="range" min="0" max="100" step="1" data-theme-control="borderOpacity" /></label>
+                    <label class="penguin-theme-field"><span>Corner radius <output data-theme-output="radius">24px</output></span><input type="range" min="6" max="36" step="1" data-theme-control="radius" /></label>
+                    <div class="section-title" style="margin-top:20px;">Penguin wordmark</div>
+                    <label class="penguin-theme-field"><span>Text color</span><input type="color" data-theme-control="wordColor" /></label>
+                    <label class="penguin-theme-field"><span>Font family</span><input type="text" data-theme-control="fontFamily" placeholder="sans-serif" /></label>
+                    <label class="penguin-theme-field"><span>Font size <output data-theme-output="fontSize">120px</output></span><input type="range" min="24" max="160" step="1" data-theme-control="fontSize" /></label>
+                    <label class="penguin-theme-field"><span>Text shadow</span><textarea data-theme-control="textShadow" rows="3" spellcheck="false"></textarea></label>
+                    <div class="theme-list" style="margin-top:12px;">
+                      <button class="theme-btn" id="penguin-theme-reset"><i class="fa-solid fa-rotate-left"></i> Reset advanced theme</button>
+                      <button class="theme-btn" id="penguin-theme-default"><i class="fa-solid fa-wand-magic-sparkles"></i> Apply Liquid Glass preset</button>
+                    </div>
+                    <p class="penguin-theme-note" id="penguin-theme-status">Changes save automatically to IndexedDB, with localStorage fallback.</p>
+                  </div>
+
               </div>
               <div class="settings-panel" id="settings-privacy">
                 <div class="category-card">
@@ -1601,6 +1624,165 @@ async function updateBgStatus() {
   }
 }
 
+const ADVANCED_THEME_KEY = "penguin_advanced_theme";
+const ADVANCED_THEME_DEFAULTS = {
+  glassEnabled: true, blur: 24, opacity: 64, saturation: 180,
+  borderOpacity: 35, radius: 24, wordColor: "#000000",
+  fontFamily: "sans-serif", fontSize: 120,
+  textShadow: "2px 2px 20px blue, -2px -2px 2px red, 2px 2px 30px #ff0000a3"
+};
+let advancedTheme = { ...ADVANCED_THEME_DEFAULTS };
+
+const AdvancedThemeStore = {
+  dbPromise: null,
+  open() {
+    if (!("indexedDB" in window)) return Promise.reject(new Error("IndexedDB unavailable"));
+    if (!this.dbPromise) this.dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open("penguin-theme-settings", 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains("settings")) req.result.createObjectStore("settings");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("Could not open theme database"));
+      req.onblocked = () => reject(new Error("Theme database is blocked"));
+    });
+    return this.dbPromise;
+  },
+  async get() {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("settings", "readonly");
+      const req = tx.objectStore("settings").get(ADVANCED_THEME_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async put(value) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("settings", "readwrite");
+      tx.objectStore("settings").put(value, ADVANCED_THEME_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("Theme save aborted"));
+    });
+  },
+  async del() {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("settings", "readwrite");
+      tx.objectStore("settings").delete(ADVANCED_THEME_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+};
+
+function normalizeAdvancedTheme(value) {
+  const next = { ...ADVANCED_THEME_DEFAULTS, ...(value && typeof value === "object" ? value : {}) };
+  next.blur = Math.max(0, Math.min(40, Number(next.blur) || 0));
+  next.opacity = Math.max(10, Math.min(95, Number(next.opacity) || 64));
+  next.saturation = Math.max(50, Math.min(250, Number(next.saturation) || 180));
+  next.borderOpacity = Math.max(0, Math.min(100, Number(next.borderOpacity) || 0));
+  next.radius = Math.max(6, Math.min(36, Number(next.radius) || 24));
+  next.fontSize = Math.max(24, Math.min(160, Number(next.fontSize) || 120));
+  next.glassEnabled = next.glassEnabled !== false;
+  return next;
+}
+
+async function loadAdvancedTheme() {
+  let stored = null;
+  try { stored = await AdvancedThemeStore.get(); }
+  catch (error) {
+    try { stored = JSON.parse(localStorage.getItem(ADVANCED_THEME_KEY) || "null"); }
+    catch {}
+  }
+  if (!stored) {
+    try { stored = JSON.parse(localStorage.getItem(ADVANCED_THEME_KEY) || "null"); } catch {}
+  }
+  advancedTheme = normalizeAdvancedTheme(stored);
+  applyAdvancedTheme();
+}
+
+function saveAdvancedTheme() {
+  advancedTheme = normalizeAdvancedTheme(advancedTheme);
+  applyAdvancedTheme();
+  const snapshot = { ...advancedTheme };
+  AdvancedThemeStore.put(snapshot).then(() => {
+    try { localStorage.setItem(ADVANCED_THEME_KEY, JSON.stringify(snapshot)); } catch {}
+    const status = document.getElementById("penguin-theme-status");
+    if (status) status.textContent = "Saved to IndexedDB · localStorage fallback synced";
+  }).catch(() => {
+    try {
+      localStorage.setItem(ADVANCED_THEME_KEY, JSON.stringify(snapshot));
+      const status = document.getElementById("penguin-theme-status");
+      if (status) status.textContent = "Saved to localStorage fallback (IndexedDB unavailable)";
+    } catch {
+      const status = document.getElementById("penguin-theme-status");
+      if (status) status.textContent = "Could not save: browser storage is unavailable";
+    }
+  });
+}
+
+function applyAdvancedTheme() {
+  const root = document.documentElement;
+  const t = normalizeAdvancedTheme(advancedTheme);
+  root.style.setProperty("--penguin-glass-blur", t.blur + "px");
+  root.style.setProperty("--penguin-glass-opacity", (t.opacity / 100).toString());
+  root.style.setProperty("--penguin-glass-saturation", t.saturation + "%");
+  root.style.setProperty("--penguin-glass-border", "rgba(255,255,255," + (t.borderOpacity / 100) + ")");
+  root.style.setProperty("--penguin-glass-radius", t.radius + "px");
+  root.dataset.liquidGlass = t.glassEnabled ? "true" : "false";
+  root.style.setProperty("--penguin-word-color", t.wordColor);
+  root.style.setProperty("--penguin-word-font", t.fontFamily || "sans-serif");
+  root.style.setProperty("--penguin-word-size", t.fontSize + "px");
+  root.style.setProperty("--penguin-word-shadow", t.textShadow || "none");
+  const preview = document.getElementById("penguin-wordmark-preview");
+  if (preview) preview.textContent = "Penguin";
+}
+
+function syncAdvancedThemeControls() {
+  document.querySelectorAll("[data-theme-control]").forEach(input => {
+    const key = input.dataset.themeControl;
+    if (!(key in advancedTheme)) return;
+    if (input.type === "checkbox") input.checked = !!advancedTheme[key];
+    else input.value = advancedTheme[key];
+    const output = document.querySelector('[data-theme-output="' + key + '"]');
+    if (output) output.textContent = key === "opacity" || key === "saturation" || key === "borderOpacity"
+      ? advancedTheme[key] + "%" : advancedTheme[key] + "px";
+  });
+}
+
+function initAdvancedThemeSettings() {
+  const panel = document.getElementById("settings-appearance");
+  if (!panel || panel.dataset.advancedThemeReady === "true") return;
+  panel.dataset.advancedThemeReady = "true";
+  syncAdvancedThemeControls();
+  panel.querySelectorAll("[data-theme-control]").forEach(input => {
+    const key = input.dataset.themeControl;
+    const update = () => {
+      advancedTheme[key] = input.type === "checkbox" ? input.checked :
+        (["blur", "opacity", "saturation", "borderOpacity", "radius", "fontSize"].includes(key) ? Number(input.value) : input.value);
+      const output = panel.querySelector('[data-theme-output="' + key + '"]');
+      if (output) output.textContent = ["opacity", "saturation", "borderOpacity"].includes(key)
+        ? advancedTheme[key] + "%" : advancedTheme[key] + "px";
+      saveAdvancedTheme();
+    };
+    input.addEventListener("input", update);
+    input.addEventListener("change", update);
+  });
+  document.getElementById("penguin-theme-reset")?.addEventListener("click", async () => {
+    advancedTheme = { ...ADVANCED_THEME_DEFAULTS };
+    syncAdvancedThemeControls();
+    saveAdvancedTheme();
+  });
+  document.getElementById("penguin-theme-default")?.addEventListener("click", () => {
+    advancedTheme = { ...ADVANCED_THEME_DEFAULTS };
+    syncAdvancedThemeControls();
+    saveAdvancedTheme();
+  });
+}
+
 const CUSTOM_COLORS_KEY = "customColors";
 const CUSTOM_COLOR_KEYS = ["--accent", "--bg", "--surface", "--text", "--border"];
 
@@ -2287,6 +2469,7 @@ function openSettingsView() {
 
   renderSettingsServerList();
   renderSettingsThemeList();
+  initAdvancedThemeSettings();
   const snowBtn = document.getElementById("settings-snow-toggle");
   const snowEnabled = localStorage.getItem("snowEnabled") === "true";
   snowBtn.classList.toggle("active", snowEnabled);
@@ -2426,6 +2609,7 @@ function exportSettings() {
     URL_SHUFFLE_ENABLED_KEY,
     URL_SHUFFLE_ALPHABET_KEY,
     NEKO_ENABLED_KEY,
+    ADVANCED_THEME_KEY,
   ];
   const data = {};
   keys.forEach((k) => {
@@ -2496,8 +2680,10 @@ function resetAllData() {
     URL_SHUFFLE_ENABLED_KEY,
     URL_SHUFFLE_ALPHABET_KEY,
     NEKO_ENABLED_KEY,
+    ADVANCED_THEME_KEY,
   ];
   keys.forEach((k) => localStorage.removeItem(k));
+  AdvancedThemeStore.del().catch(() => {});
   alert("All data reset. Reloading...");
   location.reload();
 }
