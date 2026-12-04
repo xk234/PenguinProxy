@@ -723,6 +723,8 @@ async function initializeBrowser() {
                     <label class="penguin-theme-field"><span>Text color</span><input type="color" data-theme-control="wordColor" /></label>
                     <label class="penguin-theme-field"><span>Font family</span><input type="text" data-theme-control="fontFamily" placeholder="sans-serif" /></label>
                     <label class="penguin-theme-field"><span>Font size <output data-theme-output="fontSize">120px</output></span><input type="range" min="24" max="160" step="1" data-theme-control="fontSize" /></label>
+                    <label class="penguin-theme-field"><span>Font weight <output data-theme-output="fontWeight">800</output></span><input type="range" min="100" max="900" step="100" data-theme-control="fontWeight" /></label>
+                    <label class="penguin-theme-field"><span>Letter spacing <output data-theme-output="letterSpacing">-0.075em</output></span><input type="range" min="-0.15" max="0.2" step="0.005" data-theme-control="letterSpacing" /></label>
                     <label class="penguin-theme-field"><span>Text shadow</span><textarea data-theme-control="textShadow" rows="3" spellcheck="false"></textarea></label>
                     <div class="theme-list" style="margin-top:12px;">
                       <button class="theme-btn" id="penguin-theme-reset"><i class="fa-solid fa-rotate-left"></i> Reset advanced theme</button>
@@ -1627,8 +1629,8 @@ async function updateBgStatus() {
 const ADVANCED_THEME_KEY = "penguin_advanced_theme";
 const ADVANCED_THEME_DEFAULTS = {
   glassEnabled: true, blur: 24, opacity: 64, saturation: 180,
-  borderOpacity: 35, radius: 24, wordColor: "#000000",
-  fontFamily: "sans-serif", fontSize: 120,
+  borderOpacity: 35, radius: 24, wordColor: "#00000086",
+  fontFamily: "sans-serif", fontSize: 120, fontWeight: 800, letterSpacing: -0.075,
   textShadow: "2px 2px 20px blue, -2px -2px 2px red, 2px 2px 30px #ff0000a3"
 };
 let advancedTheme = { ...ADVANCED_THEME_DEFAULTS };
@@ -1686,6 +1688,11 @@ function normalizeAdvancedTheme(value) {
   next.borderOpacity = Math.max(0, Math.min(100, Number(next.borderOpacity) || 0));
   next.radius = Math.max(6, Math.min(36, Number(next.radius) || 24));
   next.fontSize = Math.max(24, Math.min(160, Number(next.fontSize) || 120));
+  next.fontWeight = Math.max(100, Math.min(900, Math.round((Number(next.fontWeight) || 800) / 100) * 100));
+  next.letterSpacing = Math.max(-0.15, Math.min(0.2, Number(next.letterSpacing ?? -0.075)));
+  next.wordColor = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(next.wordColor) ? next.wordColor : ADVANCED_THEME_DEFAULTS.wordColor;
+  next.fontFamily = String(next.fontFamily || "sans-serif").slice(0, 100);
+  next.textShadow = String(next.textShadow || "none").slice(0, 500);
   next.glassEnabled = next.glassEnabled !== false;
   return next;
 }
@@ -1699,6 +1706,7 @@ async function loadAdvancedTheme() {
   }
   if (!stored) {
     try { stored = JSON.parse(localStorage.getItem(ADVANCED_THEME_KEY) || "null"); } catch {}
+    if (stored) AdvancedThemeStore.put(normalizeAdvancedTheme(stored)).catch(() => {});
   }
   advancedTheme = normalizeAdvancedTheme(stored);
   applyAdvancedTheme();
@@ -1736,6 +1744,8 @@ function applyAdvancedTheme() {
   root.style.setProperty("--penguin-word-color", t.wordColor);
   root.style.setProperty("--penguin-word-font", t.fontFamily || "sans-serif");
   root.style.setProperty("--penguin-word-size", t.fontSize + "px");
+  root.style.setProperty("--penguin-word-weight", String(t.fontWeight));
+  root.style.setProperty("--penguin-word-spacing", t.letterSpacing + "em");
   root.style.setProperty("--penguin-word-shadow", t.textShadow || "none");
   const preview = document.getElementById("penguin-wordmark-preview");
   if (preview) preview.textContent = "Penguin";
@@ -1749,7 +1759,10 @@ function syncAdvancedThemeControls() {
     else input.value = advancedTheme[key];
     const output = document.querySelector('[data-theme-output="' + key + '"]');
     if (output) output.textContent = key === "opacity" || key === "saturation" || key === "borderOpacity"
-      ? advancedTheme[key] + "%" : advancedTheme[key] + "px";
+      ? advancedTheme[key] + "%"
+      : key === "letterSpacing" ? advancedTheme[key].toFixed(3) + "em"
+      : key === "fontWeight" ? String(advancedTheme[key])
+      : advancedTheme[key] + "px";
   });
 }
 
@@ -1762,10 +1775,13 @@ function initAdvancedThemeSettings() {
     const key = input.dataset.themeControl;
     const update = () => {
       advancedTheme[key] = input.type === "checkbox" ? input.checked :
-        (["blur", "opacity", "saturation", "borderOpacity", "radius", "fontSize"].includes(key) ? Number(input.value) : input.value);
+        (["blur", "opacity", "saturation", "borderOpacity", "radius", "fontSize", "fontWeight", "letterSpacing"].includes(key) ? Number(input.value) : input.value);
       const output = panel.querySelector('[data-theme-output="' + key + '"]');
       if (output) output.textContent = ["opacity", "saturation", "borderOpacity"].includes(key)
-        ? advancedTheme[key] + "%" : advancedTheme[key] + "px";
+        ? advancedTheme[key] + "%"
+        : key === "letterSpacing" ? advancedTheme[key].toFixed(3) + "em"
+        : key === "fontWeight" ? String(advancedTheme[key])
+        : advancedTheme[key] + "px";
       saveAdvancedTheme();
     };
     input.addEventListener("input", update);
@@ -2641,6 +2657,10 @@ function importSettings() {
         Object.keys(data).forEach((k) => {
           localStorage.setItem(k, data[k]);
         });
+        if (data[ADVANCED_THEME_KEY]) {
+          const importedTheme = normalizeAdvancedTheme(JSON.parse(data[ADVANCED_THEME_KEY]));
+          AdvancedThemeStore.put(importedTheme).catch(() => {});
+        }
         alert("Settings imported successfully. Reloading...");
         location.reload();
       } catch {
