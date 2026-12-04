@@ -538,7 +538,7 @@ async function initializeBrowser() {
               <button id="bookmarks-btn" title="Bookmarks"><i class="fa-solid fa-star"></i></button>
               <button id="history-btn" title="History"><i class="fa-solid fa-clock-rotate-left"></i></button>
               <button id="downloads-btn" title="Downloads"><i class="fa-solid fa-download"></i></button>
-              <button id="translate-btn" title="Translate all pages"><i class="fa-solid fa-language"></i></button>
+              <button id="popout-btn" title="Open current page in a separate shell tab"><i class="fa-solid fa-up-right-from-square"></i></button>
               <button id="devtools-btn" title="DevTools"><i class="fa-solid fa-code"></i></button>
               <button id="wisp-settings-btn" title="Proxy Settings"><i class="fa-solid fa-gear"></i></button>
             </div>
@@ -914,8 +914,7 @@ async function initializeBrowser() {
   document.getElementById("bookmarks-btn").onclick = openBookmarksPanel;
   document.getElementById("history-btn").onclick = openHistoryPanel;
   document.getElementById("downloads-btn").onclick = openDownloadsPanel;
-  document.getElementById("translate-btn").onclick = chooseTranslationLanguage;
-  updateTranslationButton();
+  document.getElementById("popout-btn").onclick = openPopoutPage;
 
   updateZoomLabel();
 
@@ -3039,6 +3038,132 @@ function isGoogleTranslateUrl(value) {
 function applyTranslationToTab() {
   // Intentionally disabled: never rewrite a page URL through Google Translate.
 }
+
+/**
+ * Open the active Scramjet frame in an about:blank shell.
+ * The outer tab owns the shell; its inner iframe retains the Scramjet URL.
+ */
+function openPopoutPage() {
+  const tab = getActiveTab();
+  if (!tab || !tab.frame?.frame) {
+    alert("There is no active page to pop out.");
+    return;
+  }
+
+  let proxiedUrl = tab.frame.frame.src;
+  try {
+    const current = tab.frame.frame.contentWindow?.location?.href;
+    if (current && current !== "about:blank" && !current.startsWith("blob:")) {
+      proxiedUrl = current;
+    }
+  } catch {}
+  if (!proxiedUrl || proxiedUrl === "NT.html") {
+    alert("Open a website first, then use Pop Out Page.");
+    return;
+  }
+
+  // Open synchronously during the click so popup blockers recognize the gesture.
+  const popup = window.open("about:blank", "_blank");
+  if (!popup) {
+    alert("Popup blocked. Allow popups for PenguinProxy and try again.");
+    return;
+  }
+
+  const safeUrl = String(proxiedUrl).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const initialTitle = String(tab.title || "Penguin").replace(/[&<>"]/g, "");
+  const shellHtml = `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${initialTitle}</title>
+<link id="shell-favicon" rel="icon" href="logo.webp">
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b12}
+#popout-shell{position:fixed;inset:0;width:100%;height:100%;border:0;background:#080b12}
+</style></head><body>
+<iframe id="popout-shell" src="${safeUrl}" allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write" allowfullscreen></iframe>
+<script>
+(function(){
+  var frame=document.getElementById("popout-shell");
+  var titleNode=document.querySelector("title");
+  var iconNode=document.getElementById("shell-favicon");
+  var lastTitle="";
+  var lastIcon="";
+  var dirty=false;
+  function setIcon(href){
+    if(!href||href==="about:blank")return;
+    try{var u=new URL(href,frame.contentWindow.location.href);if(u.protocol==="javascript:")return;
+      if(lastIcon!==u.href){lastIcon=u.href;iconNode.href=u.href;}}catch(e){}
+  }
+  function syncChrome(){
+    try{
+      var d=frame.contentDocument;
+      if(!d)return;
+      var t=d.title||"Penguin";
+      if(t!==lastTitle){lastTitle=t;titleNode.textContent=t;}
+      var icon=d.querySelector('link[rel~="icon"],link[rel="shortcut icon"]');
+      if(icon)setIcon(icon.href);
+    }catch(e){}
+  }
+  function installPopupInterceptor(){
+    try{
+      var w=frame.contentWindow,d=w.document;
+      if(w.__penguinPopoutPatched)return;
+      w.__penguinPopoutPatched=true;
+      var nativeOpen=w.open;
+      w.open=function(url,target,features){
+        if(url==null||url==="")return frame.contentWindow;
+        try{frame.src=new URL(String(url),w.location.href).href;}catch(e){frame.src=String(url);}
+        return frame.contentWindow;
+      };
+      d.addEventListener("click",function(event){
+        var a=event.target&&event.target.closest?event.target.closest("a[target]"):null;
+        if(!a||!a.href||a.target==="_self")return;
+        event.preventDefault();event.stopPropagation();
+        frame.src=a.href;
+      },true);
+      d.addEventListener("submit",function(event){
+        var form=event.target;
+        if(form&&form.target&&form.target!=="_self"){
+          event.preventDefault();event.stopPropagation();
+          try{form.target="_self";form.submit();}catch(e){}
+        }
+      },true);
+      d.addEventListener("input",function(){dirty=true;},{capture:true});
+      d.addEventListener("change",function(){dirty=true;},{capture:true});
+      d.addEventListener("submit",function(){dirty=false;},true);
+      w.addEventListener("beforeunload",function(){dirty=false;});
+    }catch(e){}
+  }
+  frame.addEventListener("load",function(){
+    installPopupInterceptor();syncChrome();
+    try{
+      var d=frame.contentDocument;
+      if(d&&d.documentElement)new MutationObserver(syncChrome).observe(d.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["href"]});
+    }catch(e){}
+  });
+  setInterval(function(){installPopupInterceptor();syncChrome();},900);
+  // Warn only after the user has edited a form; never trap a clean tab.
+  window.addEventListener("beforeunload",function(event){
+    try{
+      if(frame.contentWindow.__penguinPopoutDirty){
+        event.preventDefault();event.returnValue="";
+      }
+    }catch(e){}
+  });
+})();
+</script>
+</body></html>`;
+  try {
+    popup.document.open();
+    popup.document.write(shellHtml);
+    popup.document.close();
+    popup.focus();
+  } catch (error) {
+    try { popup.close(); } catch {}
+    console.error("[Penguin Pop Out]", error);
+    alert("Could not create the pop-out shell: " + (error?.message || error));
+  }
+}
+
 function injectAudioDetector(iframe) {
   try {
     const doc = iframe.contentDocument;
