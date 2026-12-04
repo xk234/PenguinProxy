@@ -721,6 +721,7 @@ async function initializeBrowser() {
                     <label class="penguin-theme-field"><span>Corner radius <output data-theme-output="radius">24px</output></span><input type="range" min="6" max="36" step="1" data-theme-control="radius" /></label>
                     <div class="section-title" style="margin-top:20px;">Penguin wordmark</div>
                     <label class="penguin-theme-field"><span>Text color</span><input type="color" data-theme-control="wordColor" /></label>
+                    <label class="penguin-theme-field"><span>Text opacity <output data-theme-output="wordOpacity">52%</output></span><input type="range" min="0" max="100" step="1" data-theme-control="wordOpacity" /></label>
                     <label class="penguin-theme-field"><span>Font family</span><input type="text" data-theme-control="fontFamily" placeholder="sans-serif" /></label>
                     <label class="penguin-theme-field"><span>Font size <output data-theme-output="fontSize">120px</output></span><input type="range" min="24" max="160" step="1" data-theme-control="fontSize" /></label>
                     <label class="penguin-theme-field"><span>Font weight <output data-theme-output="fontWeight">800</output></span><input type="range" min="100" max="900" step="100" data-theme-control="fontWeight" /></label>
@@ -1629,7 +1630,7 @@ async function updateBgStatus() {
 const ADVANCED_THEME_KEY = "penguin_advanced_theme";
 const ADVANCED_THEME_DEFAULTS = {
   glassEnabled: true, blur: 24, opacity: 64, saturation: 180,
-  borderOpacity: 35, radius: 24, wordColor: "#00000086",
+  borderOpacity: 35, radius: 24, wordColor: "#000000", wordOpacity: 52,
   fontFamily: "sans-serif", fontSize: 120, fontWeight: 800, letterSpacing: -0.075,
   textShadow: "2px 2px 20px blue, -2px -2px 2px red, 2px 2px 30px #ff0000a3"
 };
@@ -1688,6 +1689,7 @@ function normalizeAdvancedTheme(value) {
   next.borderOpacity = Math.max(0, Math.min(100, Number(next.borderOpacity) || 0));
   next.radius = Math.max(6, Math.min(36, Number(next.radius) || 24));
   next.fontSize = Math.max(24, Math.min(160, Number(next.fontSize) || 120));
+  next.wordOpacity = Math.max(0, Math.min(100, Number(next.wordOpacity ?? 52)));
   next.fontWeight = Math.max(100, Math.min(900, Math.round((Number(next.fontWeight) || 800) / 100) * 100));
   next.letterSpacing = Math.max(-0.15, Math.min(0.2, Number(next.letterSpacing ?? -0.075)));
   next.wordColor = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(next.wordColor) ? next.wordColor : ADVANCED_THEME_DEFAULTS.wordColor;
@@ -1741,7 +1743,7 @@ function applyAdvancedTheme() {
   root.style.setProperty("--penguin-glass-border", "rgba(255,255,255," + (t.borderOpacity / 100) + ")");
   root.style.setProperty("--penguin-glass-radius", t.radius + "px");
   root.dataset.liquidGlass = t.glassEnabled ? "true" : "false";
-  root.style.setProperty("--penguin-word-color", t.wordColor);
+  root.style.setProperty("--penguin-word-color", "color-mix(in srgb, " + t.wordColor + " " + t.wordOpacity + "%, transparent)");
   root.style.setProperty("--penguin-word-font", t.fontFamily || "sans-serif");
   root.style.setProperty("--penguin-word-size", t.fontSize + "px");
   root.style.setProperty("--penguin-word-weight", String(t.fontWeight));
@@ -1758,7 +1760,7 @@ function syncAdvancedThemeControls() {
     if (input.type === "checkbox") input.checked = !!advancedTheme[key];
     else input.value = advancedTheme[key];
     const output = document.querySelector('[data-theme-output="' + key + '"]');
-    if (output) output.textContent = key === "opacity" || key === "saturation" || key === "borderOpacity"
+    if (output) output.textContent = key === "opacity" || key === "saturation" || key === "borderOpacity" || key === "wordOpacity"
       ? advancedTheme[key] + "%"
       : key === "letterSpacing" ? advancedTheme[key].toFixed(3) + "em"
       : key === "fontWeight" ? String(advancedTheme[key])
@@ -1775,9 +1777,9 @@ function initAdvancedThemeSettings() {
     const key = input.dataset.themeControl;
     const update = () => {
       advancedTheme[key] = input.type === "checkbox" ? input.checked :
-        (["blur", "opacity", "saturation", "borderOpacity", "radius", "fontSize", "fontWeight", "letterSpacing"].includes(key) ? Number(input.value) : input.value);
+        (["blur", "opacity", "saturation", "borderOpacity", "radius", "fontSize", "fontWeight", "letterSpacing", "wordOpacity"].includes(key) ? Number(input.value) : input.value);
       const output = panel.querySelector('[data-theme-output="' + key + '"]');
-      if (output) output.textContent = ["opacity", "saturation", "borderOpacity"].includes(key)
+      if (output) output.textContent = ["opacity", "saturation", "borderOpacity", "wordOpacity"].includes(key)
         ? advancedTheme[key] + "%"
         : key === "letterSpacing" ? advancedTheme[key].toFixed(3) + "em"
         : key === "fontWeight" ? String(advancedTheme[key])
