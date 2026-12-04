@@ -3108,7 +3108,6 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b12}
       var w=frame.contentWindow,d=w.document;
       if(w.__penguinPopoutPatched)return;
       w.__penguinPopoutPatched=true;
-      var nativeOpen=w.open;
       w.open=function(url,target,features){
         if(url==null||url==="")return frame.contentWindow;
         try{frame.src=new URL(String(url),w.location.href).href;}catch(e){frame.src=String(url);}
@@ -3127,10 +3126,9 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b12}
           try{form.target="_self";form.submit();}catch(e){}
         }
       },true);
-      d.addEventListener("input",function(){dirty=true;},{capture:true});
-      d.addEventListener("change",function(){dirty=true;},{capture:true});
-      d.addEventListener("submit",function(){dirty=false;},true);
-      w.addEventListener("beforeunload",function(){dirty=false;});
+      d.addEventListener("input",function(){dirty=true;w.__penguinPopoutDirty=true;},{capture:true});
+      d.addEventListener("change",function(){dirty=true;w.__penguinPopoutDirty=true;},{capture:true});
+      d.addEventListener("submit",function(){dirty=false;w.__penguinPopoutDirty=false;},true);
     }catch(e){}
   }
   frame.addEventListener("load",function(){
