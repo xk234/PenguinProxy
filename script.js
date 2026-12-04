@@ -317,6 +317,18 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     const scramjetUrlCodec = createScramjetUrlCodec();
+    // Snapshot the serializable functions BEFORE handing the codec object to
+    // Scramjet. Controller initialization may normalize/mutate config.codec.
+    // Keeping this snapshot avoids reading .encode/.decode after that mutation.
+    const scramjetCodecConfig = {
+      encode: scramjetUrlCodec.encode.toString(),
+      decode: scramjetUrlCodec.decode.toString(),
+    };
+    const codecProbe = "https://tiktok.com/";
+    if (scramjetUrlCodec.decode(scramjetUrlCodec.encode(codecProbe)) !== codecProbe) {
+      throw new Error("The URL-shuffle codec failed its startup round-trip check.");
+    }
+
     scramjet = new ScramjetController({
       prefix: basePath + "scramjet/",
       files: {
@@ -368,23 +380,21 @@ document.addEventListener("DOMContentLoaded", async function () {
 
       if (
         localStorage.getItem(URL_SHUFFLE_ENABLED_KEY) === "true" &&
-        scramjetUrlCodec &&
         typeof scramjet.modifyConfig === "function"
       ) {
-        const codecConfig = {
-          encode: scramjetUrlCodec.encode.toString(),
-          decode: scramjetUrlCodec.decode.toString(),
-        };
-        // Check the exact functions that will be serialized to the SW before
-        // persisting them. A failed round-trip should stop startup clearly.
-        const codecProbe = "https://tiktok.com/";
-        if (scramjetUrlCodec.decode(scramjetUrlCodec.encode(codecProbe)) !== codecProbe) {
-          throw new Error("The URL-shuffle codec failed its startup round-trip check.");
+        // Use the pre-construction snapshot: Scramjet may normalize the
+        // controller's in-memory codec object during init(). A sync failure
+        // must not prevent the browser UI from starting.
+        try {
+          await withTimeout(
+            scramjet.modifyConfig({ codec: scramjetCodecConfig }),
+            "Scramjet URL codec synchronization",
+          );
+        } catch (codecSyncError) {
+          console.error("[url-shuffle] Service worker codec sync failed:", codecSyncError);
+          localStorage.setItem(URL_SHUFFLE_ENABLED_KEY, "false");
+          console.warn("[url-shuffle] Disabled URL shuffling for this startup so the browser can open.");
         }
-        await withTimeout(
-          scramjet.modifyConfig({ codec: codecConfig }),
-          "Scramjet URL codec synchronization",
-        );
       }
 
       const currentWisp = localStorage.getItem("proxServer") || DEFAULT_WISP;
