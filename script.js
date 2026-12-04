@@ -60,8 +60,10 @@ function createScramjetUrlCodec() {
 
   // Scramjet serializes codec functions and evaluates them in its worker.
   // Keep every dependency inside each function so the codec also works there.
-  const encode = new Function("alphabet", "shuffled", `
+  const encode = new Function(`
     return function scramjetShuffleEncode(value) {
+      const alphabet = ${JSON.stringify(alphabet)};
+      const shuffled = ${JSON.stringify(shuffled)};
       if (!value) return value;
       const bytes = new TextEncoder().encode(String(value));
       let binary = "";
@@ -69,10 +71,12 @@ function createScramjetUrlCodec() {
       const base64 = btoa(binary).replace(/=+$/, "").replace(/\\+/g, "-").replace(/\\//g, "_");
       return base64.replace(/[A-Za-z0-9_-]/g, (character) => shuffled[alphabet.indexOf(character)]);
     };
-  `)(alphabet, shuffled);
+  `)();
 
-  const decode = new Function("alphabet", "shuffled", `
+  const decode = new Function(`
     return function scramjetShuffleDecode(value) {
+      const alphabet = ${JSON.stringify(alphabet)};
+      const shuffled = ${JSON.stringify(shuffled)};
       if (!value) return value;
       let base64 = String(value).replace(/[A-Za-z0-9_-]/g, (character) => alphabet[shuffled.indexOf(character)]);
       base64 = base64.replace(/-/g, "+").replace(/_/g, "/");
@@ -82,7 +86,7 @@ function createScramjetUrlCodec() {
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
       return new TextDecoder().decode(bytes);
     };
-  `)(alphabet, shuffled);
+  `)();
 
   return { encode, decode };
 }
