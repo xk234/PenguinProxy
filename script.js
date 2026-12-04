@@ -3184,14 +3184,21 @@ function openPopoutPage() {
         host.dataset.penguinMonacoConsole = "true";
         host.style.cssText = "display:none;width:100%;height:180px;min-height:120px;overflow:hidden;box-sizing:border-box;";
         input.parentNode.insertBefore(host, input);
-        // Preserve Eruda's textarea as the value source consumed by its existing
-        // Execute click handler; only its visible editing surface is replaced.
-        input.style.cssText += ";position:absolute!important;width:1px!important;height:1px!important;min-height:1px!important;opacity:0!important;pointer-events:none!important;left:-10000px!important;";
+        // Preserve Eruda's textarea as the collapsed Execute-area trigger and
+        // as the value source consumed by its original Execute/Cancel handlers.
+        const originalInputStyle = input.getAttribute("style");
         const syncVisibility = () => {
-          host.style.display = inputContainer.classList.contains("active") ? "block" : "none";
-          if (host.style.display === "block" && editor) {
-            win.requestAnimationFrame(() => editor.layout());
+          const expanded = inputContainer.classList.contains("active");
+          host.style.display = expanded ? "block" : "none";
+          if (expanded) {
+            input.style.opacity = "0";
+            input.style.pointerEvents = "none";
+          } else if (originalInputStyle == null) {
+            input.removeAttribute("style");
+          } else {
+            input.setAttribute("style", originalInputStyle);
           }
+          if (expanded && editor) win.requestAnimationFrame(() => editor.layout());
         };
         const observer = new win.MutationObserver(syncVisibility);
         observer.observe(inputContainer, { attributes: true, attributeFilter: ["class"] });
