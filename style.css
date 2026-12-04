@@ -1951,3 +1951,98 @@ html[data-custom-bg] .settings-view {
 *::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+
+/* Penguin Liquid Glass + editable wordmark */
+#penguin-brand {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 0 14px 0 8px;
+  font-family: var(--penguin-word-font, sans-serif);
+  font-size: clamp(18px, calc(var(--penguin-word-size, 120px) * .22), 30px);
+  font-weight: 800;
+  letter-spacing: -.075em;
+  line-height: 1;
+  color: var(--penguin-word-color, #00000086);
+  text-shadow: var(--penguin-word-shadow, 2px 2px 20px blue, -2px -2px 2px red, 2px 2px 30px #ff0000a3);
+  white-space: nowrap;
+  user-select: none;
+}
+:root[data-liquid-glass="true"] .tabs,
+:root[data-liquid-glass="true"] .nav,
+:root[data-liquid-glass="true"] .sidebar-nav,
+:root[data-liquid-glass="true"] .sidebar-home .sidebar-btn,
+:root[data-liquid-glass="true"] .sidebar-footer .sidebar-btn,
+:root[data-liquid-glass="true"] .tab,
+:root[data-liquid-glass="true"] .nav-btn-group,
+:root[data-liquid-glass="true"] .nav-action-group,
+:root[data-liquid-glass="true"] .address-wrapper input,
+:root[data-liquid-glass="true"] .category-card,
+:root[data-liquid-glass="true"] .settings-tabs,
+:root[data-liquid-glass="true"] .settings-header,
+:root[data-liquid-glass="true"] .settings-card,
+:root[data-liquid-glass="true"] .message-content,
+:root[data-liquid-glass="true"] .panel-item:hover {
+  background-color: color-mix(in srgb, var(--surface-glass, var(--surface)) calc(var(--penguin-glass-opacity, .64) * 100%), transparent);
+  border-color: var(--penguin-glass-border, rgba(255,255,255,.35));
+  backdrop-filter: blur(var(--penguin-glass-blur, 24px)) saturate(var(--penguin-glass-saturation, 180%));
+  -webkit-backdrop-filter: blur(var(--penguin-glass-blur, 24px)) saturate(var(--penguin-glass-saturation, 180%));
+  border-radius: var(--penguin-glass-radius, 24px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 10px 35px rgba(0,0,0,.16);
+}
+:root[data-liquid-glass="true"] .tabs,
+:root[data-liquid-glass="true"] .nav {
+  background-color: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+:root[data-liquid-glass="false"] #penguin-brand {
+  text-shadow: var(--penguin-word-shadow, none);
+}
+.penguin-theme-preview {
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0 20px;
+  border: 1px solid var(--penguin-glass-border, rgba(255,255,255,.3));
+  border-radius: var(--penguin-glass-radius, 24px);
+  background: linear-gradient(135deg, rgba(255,255,255,.15), rgba(80,120,180,.08));
+  backdrop-filter: blur(var(--penguin-glass-blur, 24px)) saturate(var(--penguin-glass-saturation, 180%));
+  -webkit-backdrop-filter: blur(var(--penguin-glass-blur, 24px)) saturate(var(--penguin-glass-saturation, 180%));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 12px 36px rgba(0,0,0,.16);
+}
+#penguin-wordmark-preview {
+  color: var(--penguin-word-color, #00000086);
+  font-family: var(--penguin-word-font, sans-serif);
+  font-size: min(var(--penguin-word-size, 120px), 96px);
+  font-weight: 800;
+  letter-spacing: -.075em;
+  line-height: 1;
+  text-shadow: var(--penguin-word-shadow, 2px 2px 20px blue, -2px -2px 2px red, 2px 2px 30px #ff0000a3);
+}
+.penguin-theme-preview small, .penguin-theme-note { color: var(--text-muted); font-size: 12px; }
+.penguin-theme-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 13px 0;
+  color: var(--text);
+  font-size: 13px;
+}
+.penguin-theme-field > span { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.penguin-theme-field output { color: var(--accent); font-variant-numeric: tabular-nums; }
+.penguin-theme-field input[type="range"] { width:100%; accent-color:var(--accent); }
+.penguin-theme-field input[type="color"] { width:100%; height:38px; padding:3px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
+.penguin-theme-field input[type="text"], .penguin-theme-field textarea {
+  width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:10px;
+  background:var(--bg); color:var(--text); font:12px/1.5 var(--font-mono); resize:vertical;
+}
+.penguin-theme-field input[type="checkbox"] { accent-color:var(--accent); }
+@media (max-width: 700px) {
+  #penguin-brand { padding-right:8px; font-size:18px; }
+  .penguin-theme-field { margin:16px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-liquid-glass="true"] * { scroll-behavior:auto !important; transition-duration:0.01ms !important; }
+}
