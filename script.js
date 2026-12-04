@@ -316,6 +316,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       throw new Error("ScramjetController was not found in the Scramjet bundle.");
     }
 
+    const scramjetUrlCodec = createScramjetUrlCodec();
     scramjet = new ScramjetController({
       prefix: basePath + "scramjet/",
       files: {
@@ -323,7 +324,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         all: basePath + "scramjet.all.js",
         sync: basePath + "scramjet.sync.js",
       },
-      codec: createScramjetUrlCodec(),
+      codec: scramjetUrlCodec,
     });
 
     await withTimeout(scramjet.init(), "Scramjet initialization");
@@ -337,6 +338,25 @@ document.addEventListener("DOMContentLoaded", async function () {
         "Service worker registration",
       );
       await withTimeout(navigator.serviceWorker.ready, "Service worker activation");
+
+      // The controller may have initialized before this page gained control of
+      // the service worker. Re-persist and explicitly broadcast the codec now,
+      // so the SW cannot keep an older/default decoder in its in-memory config.
+      if (
+        localStorage.getItem(URL_SHUFFLE_ENABLED_KEY) === "true" &&
+        scramjetUrlCodec &&
+        typeof scramjet.modifyConfig === "function"
+      ) {
+        await withTimeout(
+          scramjet.modifyConfig({
+            codec: {
+              encode: scramjetUrlCodec.encode.toString(),
+              decode: scramjetUrlCodec.decode.toString(),
+            },
+          }),
+          "Scramjet URL codec synchronization",
+        );
+      }
 
       const currentWisp = localStorage.getItem("proxServer") || DEFAULT_WISP;
       const wispUrls = getWispUrls(currentWisp);
