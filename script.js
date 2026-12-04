@@ -3075,7 +3075,7 @@ function openPopoutPage() {
   }
 
   const initialTitle = escapeHtml(tab.title || "Penguin");
-  const fallbackIcon = new URL("logo.webp", location.href).href;
+  const fallbackIcon = (() => { try { return new URL(tab.favicon || "logo.webp", location.href).href; } catch { return new URL("logo.webp", location.href).href; } })();
   const SANDBOX = "allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts";
   const ALLOW = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen; microphone; camera; display-capture";
 
@@ -3095,6 +3095,15 @@ function openPopoutPage() {
     try { popup.close(); } catch {}
     alert("Could not create the pop-out shell: " + (error?.message || error));
     return;
+  }
+
+  function antiScript() {
+    return '(function(){if(window.__penguinAntiScriptInstalled)return;window.__penguinAntiScriptInstalled=true;' +
+      'function clean(){try{' +
+      'var n=document.getElementById("__blocksi_iframe_blocked__");if(n)n.remove();' +
+      'document.querySelectorAll("[id*=blocksi]").forEach(function(el){var id=(el.id||"").toLowerCase();var cls=String(el.className||"").toLowerCase();if(id.indexOf("blocked")!==-1||id.indexOf("overlay")!==-1||id==="__blocksi_iframe_blocked__"||(id.indexOf("blocksi")!==-1&&cls.indexOf("blocked")!==-1))el.remove();});' +
+      '}catch(e){}}clean();setInterval(clean,250);' +
+      'try{new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});}catch(e){} })();';
   }
 
   function antiCloseScript() {
@@ -3146,6 +3155,13 @@ function openPopoutPage() {
             popup.document.head.appendChild(link);
           }
           link.href = href;
+          let shortcut = popup.document.querySelector('link[rel="shortcut icon"]');
+          if (!shortcut) {
+            shortcut = popup.document.createElement("link");
+            shortcut.rel = "shortcut icon";
+            popup.document.head.appendChild(shortcut);
+          }
+          shortcut.href = href;
         }
       }
     } catch {}
@@ -3164,7 +3180,7 @@ function openPopoutPage() {
         doc.write(innerHtml);
         doc.close();
         finished = true;
-        inject(doc, antiCloseScript());
+        inject(doc, antiScript());\n        inject(doc, antiCloseScript());
         const main = doc.getElementById("main");
         if (!main) return;
         main.addEventListener("load", () => {
@@ -3196,7 +3212,7 @@ function openPopoutPage() {
                   form.submit();
                 }
               }, true);
-              inject(pageDoc, antiCloseScript());
+              inject(pageDoc, antiScript());\n              inject(pageDoc, antiCloseScript());
             }
           } catch {
             // The proxy may still enforce a cross-origin boundary; top-level sync remains best-effort.
