@@ -2360,6 +2360,8 @@ function resetAllData() {
     "scramjet_darkexclusions",
     "shortcuts",
     "penguinTranslateLanguage",
+    URL_SHUFFLE_ENABLED_KEY,
+    URL_SHUFFLE_ALPHABET_KEY,
   ];
   keys.forEach((k) => localStorage.removeItem(k));
   alert("All data reset. Reloading...");
