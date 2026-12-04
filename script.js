@@ -378,13 +378,11 @@ document.addEventListener("DOMContentLoaded", async function () {
         10000,
       );
 
-      if (
-        localStorage.getItem(URL_SHUFFLE_ENABLED_KEY) === "true" &&
-        typeof scramjet.modifyConfig === "function"
-      ) {
-        // Use the pre-construction snapshot: Scramjet may normalize the
-        // controller's in-memory codec object during init(). A sync failure
-        // must not prevent the browser UI from starting.
+      if (typeof scramjet.modifyConfig === "function") {
+        // Always synchronize the active codec, including the normal
+        // encodeURIComponent/decodeURIComponent codec when shuffling is off.
+        // Otherwise the service worker can retain a stale shuffled decoder
+        // after the user disables URL shuffling in Settings.
         try {
           await withTimeout(
             scramjet.modifyConfig({ codec: scramjetCodecConfig }),
@@ -393,7 +391,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         } catch (codecSyncError) {
           console.error("[url-shuffle] Service worker codec sync failed:", codecSyncError);
           localStorage.setItem(URL_SHUFFLE_ENABLED_KEY, "false");
-          console.warn("[url-shuffle] Disabled URL shuffling for this startup so the browser can open.");
+          console.warn("[url-shuffle] Could not synchronize the URL codec; browser startup will continue.");
         }
       }
 
