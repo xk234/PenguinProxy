@@ -3163,23 +3163,32 @@ function openPopoutPage() {
 
   function installEruda(doc) {
     try {
-      if (!doc || !doc.defaultView || doc.defaultView.__penguinErudaLoader) return;
+      if (!doc || !doc.defaultView) return false;
       const win = doc.defaultView;
-      win.__penguinErudaLoader = true;
+      if (win.__penguinErudaReady || win.__penguinErudaLoading) return true;
+      win.__penguinErudaLoading = true;
 
       const openEruda = () => {
         try {
-          if (win.eruda) {
-            win.eruda.show();
-            const tools = win.eruda.get && win.eruda.get("console");
-            if (tools && win.eruda.show) win.eruda.show("console");
+          if (!win.eruda) return false;
+          if (!win.__penguinErudaInitialized) {
+            win.eruda.init({
+              tool: ["console", "elements", "network", "resources", "info", "snippets"],
+              useShadowDom: true,
+            });
+            win.__penguinErudaInitialized = true;
           }
-        } catch {}
+          win.eruda.show();
+          win.__penguinErudaReady = true;
+          return true;
+        } catch (error) {
+          console.warn("[Penguin Pop Out] Eruda initialization failed:", error);
+          return false;
+        }
       };
 
-      // Route page-delivered developer-tool shortcuts to Eruda. Browser-level
-      // shortcuts that Chrome handles before dispatching key events remain
-      // under browser control.
+      // These listeners only handle shortcuts delivered to this document;
+      // Chrome-reserved shortcuts may never reach page JavaScript.
       const handleDevtoolsShortcut = (event) => {
         const key = String(event.key || "").toLowerCase();
         const shortcut = key === "f12" ||
@@ -3190,34 +3199,30 @@ function openPopoutPage() {
         openEruda();
       };
       win.addEventListener("keydown", handleDevtoolsShortcut, true);
-      doc.addEventListener("keydown", handleDevtoolsShortcut, true);
 
       if (win.eruda) {
-        openEruda();
-        return;
+        win.__penguinErudaLoading = false;
+        return openEruda();
       }
 
       const script = doc.createElement("script");
-      script.src = "https://cdn.jsdelivr.net/npm/eruda";
+      script.src = "https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js";
       script.async = true;
       script.onload = () => {
-        try {
-          if (!win.eruda) return;
-          win.eruda.init({ tool: ["console", "elements", "network", "resources", "info", "snippets"] });
-          win.eruda.show();
-          // Select the console panel when the Eruda API exposes it.
-          try { win.eruda.show("console"); } catch {}
-        } catch (error) {
-          console.warn("[Penguin Pop Out] Eruda initialization failed:", error);
+        win.__penguinErudaLoading = false;
+        if (!win.eruda || !openEruda()) {
+          console.warn("[Penguin Pop Out] Eruda loaded, but did not initialize in the page frame.");
         }
       };
       script.onerror = () => {
-        win.__penguinErudaLoader = false;
-        console.warn("[Penguin Pop Out] Could not load Eruda from jsDelivr.");
+        win.__penguinErudaLoading = false;
+        console.warn("[Penguin Pop Out] Eruda CDN request failed in the page frame.");
       };
       (doc.head || doc.documentElement || doc.body).appendChild(script);
+      return true;
     } catch (error) {
       console.debug("[Penguin Pop Out] Eruda injection unavailable in this frame:", error);
+      return false;
     }
   }
 
@@ -3260,7 +3265,6 @@ function openPopoutPage() {
 
   function installMainHooks(wrapperDoc) {
     try {
-      installEruda(wrapperDoc);
       const wrapper = wrapperDoc.getElementById("wrapper");
       if (!wrapper) return;
       const attachMain = () => {
@@ -3324,7 +3328,6 @@ function openPopoutPage() {
       shellDoc.close();
       inject(shellDoc, antiScript());
       inject(shellDoc, antiCloseScript());
-      installEruda(shellDoc);
       const retryAttach = () => {
         const wrapper = shellDoc.getElementById("wrapper");
         if (wrapper) installMainHooks(shellDoc);
@@ -3404,7 +3407,6 @@ function openPopoutPage() {
   }
 
   fillShellWhenReady();
-  installEruda(popup.document);
   applyChrome(popup, initialTitle, fallbackIcon);
   setTimeout(() => applyChrome(popup, initialTitle, fallbackIcon), 120);
   setTimeout(() => applyChrome(popup, initialTitle, fallbackIcon), 400);
