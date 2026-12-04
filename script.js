@@ -3180,7 +3180,8 @@ function openPopoutPage() {
         doc.write(innerHtml);
         doc.close();
         finished = true;
-        inject(doc, antiScript());\n        inject(doc, antiCloseScript());
+        inject(doc, antiScript());
+        inject(doc, antiCloseScript());
         const main = doc.getElementById("main");
         if (!main) return;
         main.addEventListener("load", () => {
@@ -3212,7 +3213,8 @@ function openPopoutPage() {
                   form.submit();
                 }
               }, true);
-              inject(pageDoc, antiScript());\n              inject(pageDoc, antiCloseScript());
+              inject(pageDoc, antiScript());
+              inject(pageDoc, antiCloseScript());
             }
           } catch {
             // The proxy may still enforce a cross-origin boundary; top-level sync remains best-effort.
