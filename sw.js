@@ -17,6 +17,18 @@ importScripts(
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
 const scramjet = new ScramjetServiceWorker({ prefix: basePath + "scramjet/" });
 
+// Scramjet's built-in loadConfig message handler updates this.config, but
+// does not rebuild its module-level codec functions. If the worker loaded an
+// older config before the page broadcasts a new codec, those functions stay
+// stale even though this.config looks current. Force the next fetch to reload
+// the persisted config through Scramjet's loadConfig() path, which also
+// reinitializes the codec functions used by URL decoding.
+self.addEventListener("message", ({ data }) => {
+  if (data?.scramjet$type === "loadConfig") {
+    scramjet.config = null;
+  }
+});
+
 try {
   const origAddAll = Cache.prototype.addAll;
   Cache.prototype.addAll = function (requests) {
