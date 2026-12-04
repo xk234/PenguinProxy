@@ -3359,8 +3359,11 @@ function openPopoutPage() {
           (doc.head || doc.documentElement).appendChild(loader);
         };
 
-        // Remove injected school-filter artifacts from the live DOM and source snapshots.
-        const blockedMarkupTerms = ["blocksi", "content blocked", "administrator", "chrome-extension"];
+        // Remove only clearly identified Blocksi overlay nodes. Never scan arbitrary
+        // page text, script source, or generic attributes: Google and other sites
+        // legitimately contain words like "administrator" and "chrome-extension".
+        // Running a broad text filter against the live DOM can delete site code and
+        // leave otherwise healthy pages blank.
         const cleanBlockedMarkup = (root) => {
           if (!root) return 0;
           const elements = [];
@@ -3370,15 +3373,17 @@ function openPopoutPage() {
           for (const element of elements) {
             if (!element.isConnected && root === doc) continue;
             const tag = String(element.localName || element.tagName || "").toLowerCase();
-            const attrs = Array.from(element.attributes || [])
-              .map((attr) => String(attr.name || "") + "=" + String(attr.value || ""))
-              .join(" ").toLowerCase();
-            const ownText = Array.from(element.childNodes || [])
-              .filter((node) => node.nodeType === 3)
-              .map((node) => node.nodeValue || "")
-              .join(" ").toLowerCase();
-            const haystack = tag + " " + attrs + " " + ownText;
-            if (blockedMarkupTerms.some((term) => haystack.includes(term))) {
+            if (["script", "style", "link", "meta", "html", "head", "body"].includes(tag)) continue;
+            const id = String(element.id || "").toLowerCase();
+            const classValue = typeof element.className === "string"
+              ? element.className.toLowerCase()
+              : String(element.getAttribute && element.getAttribute("class") || "").toLowerCase();
+            const marker = id + " " + classValue;
+            const isKnownBlocksiOverlay =
+              id === "__blocksi_iframe_blocked__" ||
+              ((id.includes("blocksi") || classValue.includes("blocksi")) &&
+                /(?:blocked|overlay)/.test(marker));
+            if (isKnownBlocksiOverlay) {
               element.remove();
               removed++;
             }
