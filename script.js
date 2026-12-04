@@ -3362,9 +3362,11 @@ function openPopoutPage() {
         // Remove injected school-filter artifacts from the live DOM and source snapshots.
         const blockedMarkupTerms = ["blocksi", "content blocked", "administrator", "chrome-extension"];
         const cleanBlockedMarkup = (root) => {
-          if (!root || !root.querySelectorAll) return 0;
+          if (!root) return 0;
+          const elements = [];
+          if (root.nodeType === 1) elements.push(root);
+          if (root.querySelectorAll) elements.push(...root.querySelectorAll("*"));
           let removed = 0;
-          const elements = Array.from(root.querySelectorAll("*"));
           for (const element of elements) {
             if (!element.isConnected && root === doc) continue;
             const tag = String(element.localName || element.tagName || "").toLowerCase();
@@ -3385,11 +3387,27 @@ function openPopoutPage() {
         };
         cleanBlockedMarkup(doc);
         if (!win.__penguinBlocksiMarkupObserver && doc.documentElement) {
-          const blocksiObserver = new win.MutationObserver(() => {
+          const blocksiObserver = new win.MutationObserver((records) => {
             if (win.__penguinBlocksiCleanupRunning) return;
             win.__penguinBlocksiCleanupRunning = true;
-            try { cleanBlockedMarkup(doc); }
-            finally { win.__penguinBlocksiCleanupRunning = false; }
+            try {
+              // Scan only changed/inserted subtrees instead of rescanning the
+              // entire page on every mutation (important on dynamic sites).
+              const candidates = new Set();
+              records.forEach((record) => {
+                if (record.type === "childList") {
+                  record.addedNodes.forEach((node) => {
+                    if (node.nodeType === 1) candidates.add(node);
+                  });
+                } else {
+                  const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+                  if (target) candidates.add(target);
+                }
+              });
+              candidates.forEach((node) => cleanBlockedMarkup(node));
+            } finally {
+              win.__penguinBlocksiCleanupRunning = false;
+            }
           });
           blocksiObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
           win.__penguinBlocksiMarkupObserver = blocksiObserver;
