@@ -3359,6 +3359,42 @@ function openPopoutPage() {
           (doc.head || doc.documentElement).appendChild(loader);
         };
 
+        // Remove injected school-filter artifacts from the live DOM and source snapshots.
+        const blockedMarkupTerms = ["blocksi", "content blocked", "administrator", "chrome-extension"];
+        const cleanBlockedMarkup = (root) => {
+          if (!root || !root.querySelectorAll) return 0;
+          let removed = 0;
+          const elements = Array.from(root.querySelectorAll("*"));
+          for (const element of elements) {
+            if (!element.isConnected && root === doc) continue;
+            const tag = String(element.localName || element.tagName || "").toLowerCase();
+            const attrs = Array.from(element.attributes || [])
+              .map((attr) => String(attr.name || "") + "=" + String(attr.value || ""))
+              .join(" ").toLowerCase();
+            const ownText = Array.from(element.childNodes || [])
+              .filter((node) => node.nodeType === 3)
+              .map((node) => node.nodeValue || "")
+              .join(" ").toLowerCase();
+            const haystack = tag + " " + attrs + " " + ownText;
+            if (blockedMarkupTerms.some((term) => haystack.includes(term))) {
+              element.remove();
+              removed++;
+            }
+          }
+          return removed;
+        };
+        cleanBlockedMarkup(doc);
+        if (!win.__penguinBlocksiMarkupObserver && doc.documentElement) {
+          const blocksiObserver = new win.MutationObserver(() => {
+            if (win.__penguinBlocksiCleanupRunning) return;
+            win.__penguinBlocksiCleanupRunning = true;
+            try { cleanBlockedMarkup(doc); }
+            finally { win.__penguinBlocksiCleanupRunning = false; }
+          });
+          blocksiObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+          win.__penguinBlocksiMarkupObserver = blocksiObserver;
+        }
+
         const originalRenderDef = sources._renderDef;
         sources._renderDef = function () {
           if (this._data || this._isGettingHtml) return;
@@ -3369,7 +3405,9 @@ function openPopoutPage() {
               (doc.doctype.publicId ? ' PUBLIC "' + doc.doctype.publicId + '"' : "") +
               (doc.doctype.systemId ? ' "' + doc.doctype.systemId + '"' : "") + ">"
             : "";
-          this._html = doctype + (doc.documentElement ? doc.documentElement.outerHTML : "");
+          const snapshot = doc.documentElement ? doc.documentElement.cloneNode(true) : null;
+          if (snapshot) cleanBlockedMarkup(snapshot);
+          this._html = doctype + (snapshot ? snapshot.outerHTML : "");
           this._data = { type: "html", val: this._html, url: win.location.href, liveSnapshot: true };
           this._render();
         };
@@ -3450,8 +3488,39 @@ function openPopoutPage() {
                 if (!win.confirm("Apply the edited HTML to the page body? The current head, loaded scripts, and Eruda panel will be preserved, but body event handlers and runtime state may be affected.")) return;
                 const parsed = new win.DOMParser().parseFromString(value, "text/html");
                 if (!parsed.body) throw new Error("The edited HTML could not be parsed.");
+                cleanBlockedMarkup(parsed);
                 const liveBody = doc.body;
                 if (!liveBody) throw new Error("The current page has no body element.");
+
+                // Reuse matching live media nodes so already-decoded images keep
+                // their loaded resource, currentSrc, and browser-managed state.
+                const imageKey = (image) => {
+                  const raw = image.getAttribute("src") || image.src || "";
+                  try { return new URL(raw, doc.baseURI).href; } catch { return raw; }
+                };
+                const liveImages = new Map();
+                Array.from(liveBody.querySelectorAll("img")).forEach((image) => {
+                  const key = imageKey(image);
+                  if (!key) return;
+                  if (!liveImages.has(key)) liveImages.set(key, []);
+                  liveImages.get(key).push(image);
+                });
+                Array.from(parsed.body.querySelectorAll("img")).forEach((parsedImage) => {
+                  const key = imageKey(parsedImage);
+                  const matches = liveImages.get(key);
+                  const existing = matches && matches.shift();
+                  if (!existing) return;
+                  // Preserve src/srcset and the decoded image itself; update
+                  // presentation/accessibility attributes from the edited HTML.
+                  Array.from(existing.attributes).forEach((attr) => {
+                    if (!["src", "srcset"].includes(attr.name.toLowerCase())) existing.removeAttribute(attr.name);
+                  });
+                  Array.from(parsedImage.attributes).forEach((attr) => {
+                    if (!["src", "srcset"].includes(attr.name.toLowerCase())) existing.setAttribute(attr.name, attr.value);
+                  });
+                  parsedImage.replaceWith(existing);
+                });
+
                 const preserved = Array.from(liveBody.children).filter((node) => {
                   const identity = ((node.id || "") + " " + (typeof node.className === "string" ? node.className : "")).toLowerCase();
                   return !!node.shadowRoot || identity.includes("eruda") || node.hasAttribute("data-eruda");
@@ -3461,9 +3530,12 @@ function openPopoutPage() {
                   fragment.appendChild(doc.importNode(node, true));
                 });
                 liveBody.replaceChildren(fragment);
-                preserved.forEach((node) => liveBody.appendChild(node));
+                preserved.forEach((node) => {
+                  if (!node.isConnected) liveBody.appendChild(node);
+                });
+                cleanBlockedMarkup(doc);
                 if (parsed.title) doc.title = parsed.title;
-                setStatus("Body HTML applied. Existing head, scripts, and preserved Eruda UI remain in place; page runtime state may still be affected.");
+                setStatus("HTML applied. Matching loaded images and Eruda UI were reused; document encoding, head, and loaded scripts were left intact. Page event handlers/runtime state can still be affected.");
               } else {
                 setStatus("This source type is editable, but has no live Apply operation.");
               }
@@ -3509,7 +3581,11 @@ function openPopoutPage() {
               host.addEventListener("pointerdown", () => {
                 try { editor.focus(); } catch {}
               });
-              setStatus(originalValue.length.toLocaleString() + " characters • editable • loaded on demand");
+              // The custom Monaco source editor receives the complete source; no
+              // Eruda MAX_BEAUTIFY_LEN/MAX_RAW_LEN truncation is applied here.
+              sources.MAX_BEAUTIFY_LEN = Number.MAX_SAFE_INTEGER;
+              sources.MAX_RAW_LEN = Number.MAX_SAFE_INTEGER;
+              setStatus(originalValue.length.toLocaleString() + " characters • full source • no beautify/raw length cap • editable");
               editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, apply);
             } catch (error) {
               setStatus("Monaco editor creation failed: " + (error.message || error));
