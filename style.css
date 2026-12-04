@@ -2046,3 +2046,59 @@ html[data-custom-bg] .settings-view {
 @media (prefers-reduced-motion: reduce) {
   :root[data-liquid-glass="true"] * { scroll-behavior:auto !important; transition-duration:0.01ms !important; }
 }
+
+
+/* Liquid Glass finish: layered specular highlights and consistent materials. */
+:root[data-liquid-glass="true"] #penguin-brand {
+  color: var(--penguin-word-color, #00000086);
+  font-family: var(--penguin-word-font, sans-serif);
+  font-size: clamp(18px, min(var(--penguin-word-size, 120px), 4vw), 42px);
+  font-weight: var(--penguin-word-weight, 800);
+  letter-spacing: var(--penguin-word-spacing, -.075em);
+  line-height: 1;
+  text-shadow: var(--penguin-word-shadow, 2px 2px 20px blue, -2px -2px 2px red, 2px 2px 30px #ff0000a3);
+  padding: 0 18px 0 8px;
+  white-space: nowrap;
+}
+:root[data-liquid-glass="true"] .tabs,
+:root[data-liquid-glass="true"] .nav,
+:root[data-liquid-glass="true"] .sidebar,
+:root[data-liquid-glass="true"] .sidebar-nav,
+:root[data-liquid-glass="true"] .settings-view,
+:root[data-liquid-glass="true"] .settings-panel,
+:root[data-liquid-glass="true"] .category-card,
+:root[data-liquid-glass="true"] .settings-tabs,
+:root[data-liquid-glass="true"] .settings-header,
+:root[data-liquid-glass="true"] .settings-card,
+:root[data-liquid-glass="true"] .address-wrapper,
+:root[data-liquid-glass="true"] .tab,
+:root[data-liquid-glass="true"] .theme-btn,
+:root[data-liquid-glass="true"] .wisp-option,
+:root[data-liquid-glass="true"] .wallpaper-item,
+:root[data-liquid-glass="true"] .ctx-menu {
+  background-image: linear-gradient(145deg, rgba(255,255,255,.12), rgba(255,255,255,.025) 45%, rgba(0,0,0,.035));
+  border-color: var(--penguin-glass-border, rgba(255,255,255,.35));
+  backdrop-filter: blur(var(--penguin-glass-blur, 24px)) saturate(var(--penguin-glass-saturation, 180%));
+  -webkit-backdrop-filter: blur(var(--penguin-glass-blur, 24px)) saturate(var(--penguin-glass-saturation, 180%));
+  border-radius: var(--penguin-glass-radius, 24px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(0,0,0,.08), 0 12px 34px rgba(0,0,0,.18);
+}
+:root[data-liquid-glass="true"] .category-card,
+:root[data-liquid-glass="true"] .settings-card {
+  background-color: color-mix(in srgb, var(--surface) calc(var(--penguin-glass-opacity, .64) * 100%), transparent);
+}
+:root[data-liquid-glass="true"] .theme-btn,
+:root[data-liquid-glass="true"] .tab,
+:root[data-liquid-glass="true"] .sidebar-btn {
+  transition: transform .2s ease, background-color .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+:root[data-liquid-glass="true"] .theme-btn:hover,
+:root[data-liquid-glass="true"] .tab:hover,
+:root[data-liquid-glass="true"] .sidebar-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.32), 0 8px 24px rgba(0,0,0,.2);
+}
+#penguin-wordmark-preview {
+  font-weight: var(--penguin-word-weight, 800);
+  letter-spacing: var(--penguin-word-spacing, -.075em);
+}
