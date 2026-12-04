@@ -3685,27 +3685,37 @@ function openPopoutPage() {
       };
 
       const initializeErudaHidden = () => {
-        try {
-          if (!win.eruda) return false;
-          if (!win.__penguinErudaInitialized) {
-            win.eruda.init({
-              tool: ["console", "elements", "network", "resources", "sources", "info", "snippets"],
-              useShadowDom: true,
-              autoScale: true,
-              defaults: { displaySize: 100, transparency: 1 },
-            });
-            win.__penguinErudaInitialized = true;
+        if (win.__penguinErudaInitPending) return true;
+        const run = () => {
+          win.__penguinErudaInitPending = false;
+          try {
+            // Eruda needs a real body. Pop-out srcdoc documents can still be
+            // parsing when their injected scripts finish loading.
+            if (!doc.body || !win.eruda) return false;
+            if (!win.__penguinErudaInitialized) {
+              win.eruda.init({
+                tool: ["console", "elements", "network", "resources", "sources", "info", "snippets"],
+                useShadowDom: true,
+                autoScale: true,
+                defaults: { displaySize: 100, transparency: 1 },
+              });
+              win.__penguinErudaInitialized = true;
+            }
+            // Deliberately do NOT call eruda.show(): the floating entry button
+            // is the only control that should open the panel.
+            installMonacoInConsole();
+            installMonacoInSources();
+            win.__penguinErudaReady = true;
+            return true;
+          } catch (error) {
+            console.warn("[Penguin Pop Out] Eruda initialization failed:", error);
+            return false;
           }
-          // Deliberately do NOT call eruda.show(): Eruda's own floating entry
-          // button is the only control that should open the panel.
-          installMonacoInConsole();
-          installMonacoInSources();
-          win.__penguinErudaReady = true;
-          return true;
-        } catch (error) {
-          console.warn("[Penguin Pop Out] Eruda initialization failed:", error);
-          return false;
-        }
+        };
+        if (doc.body) return run();
+        win.__penguinErudaInitPending = true;
+        doc.addEventListener("DOMContentLoaded", run, { once: true });
+        return true;
       };
 
       if (win.eruda) {
@@ -3713,20 +3723,55 @@ function openPopoutPage() {
         return initializeErudaHidden();
       }
 
-      const script = doc.createElement("script");
-      script.src = "https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js";
-      script.async = true;
-      script.onload = () => {
-        win.__penguinErudaLoading = false;
-        if (!initializeErudaHidden()) {
-          console.warn("[Penguin Pop Out] Eruda loaded, but did not initialize in the page frame.");
+      // Load Eruda as a classic blob script fetched by the Penguin shell.
+      // A normal proxied CDN <script src> is rewritten by Scramjet and, in the
+      // observed failure, Eruda's bundled CommonJS modules were treated as ESM.
+      // Fetching outside the proxied page and injecting a blob avoids that
+      // module rewrite and keeps the debugger from breaking the site itself.
+      const loadErudaBundle = () => {
+        if (window.__penguinErudaBundlePromise) return window.__penguinErudaBundlePromise;
+        window.__penguinErudaBundlePromise = window.fetch("https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js", {
+          mode: "cors",
+          credentials: "omit",
+          cache: "force-cache"
+        }).then((response) => {
+          if (!response.ok) throw new Error("Eruda CDN returned HTTP " + response.status);
+          return response.text();
+        }).then((source) => {
+          if (!source || source.length < 10000) throw new Error("Eruda bundle response was empty or incomplete");
+          return window.URL.createObjectURL(new window.Blob([source], { type: "text/javascript" }));
+        });
+        return window.__penguinErudaBundlePromise;
+      };
+
+      loadErudaBundle().then((bundleUrl) => {
+        const script = doc.createElement("script");
+        script.async = true;
+        script.src = bundleUrl;
+        script.onload = () => {
+          win.__penguinErudaLoading = false;
+          if (!initializeErudaHidden()) {
+            console.warn("[Penguin Pop Out] Eruda loaded, but did not initialize in the page frame.");
+          }
+          // The executed script remains loaded after revoking its object URL.
+          window.setTimeout(() => window.URL.revokeObjectURL(bundleUrl), 1000);
+        };
+        script.onerror = () => {
+          win.__penguinErudaLoading = false;
+          window.URL.revokeObjectURL(bundleUrl);
+          console.warn("[Penguin Pop Out] Eruda blob script could not execute in the page frame.");
+        };
+        const parent = doc.head || doc.documentElement;
+        if (!parent) {
+          win.__penguinErudaLoading = false;
+          window.URL.revokeObjectURL(bundleUrl);
+          return;
         }
-      };
-      script.onerror = () => {
+        parent.appendChild(script);
+      }).catch((error) => {
         win.__penguinErudaLoading = false;
-        console.warn("[Penguin Pop Out] Eruda CDN request failed in the page frame.");
-      };
-      (doc.head || doc.documentElement || doc.body).appendChild(script);
+        console.warn("[Penguin Pop Out] Could not load Eruda bundle:", error);
+      });
       return true;
     } catch (error) {
       console.debug("[Penguin Pop Out] Eruda injection unavailable in this frame:", error);
