@@ -3302,7 +3302,7 @@ function openPopoutPage() {
             });
             if (previous && this.sources[Number(previous)]) this.source.value = previous;
             else this.source.value = "0";
-            await this.openSource();
+            if (this.mode.value === "sources") await this.openSource();
           },
           async openSource() {
             if (!this.editor || !this.source.value) return;
