@@ -3168,206 +3168,117 @@ function openPopoutPage() {
       if (win.__penguinErudaReady || win.__penguinErudaLoading) return true;
       win.__penguinErudaLoading = true;
 
-      const installMonacoEditorTool = () => {
-        if (!win.eruda || win.__penguinMonacoToolAdded) return;
-        win.__penguinMonacoToolAdded = true;
+      const installMonacoInConsole = () => {
+        if (!win.eruda || win.__penguinMonacoConsoleInstalled) return false;
+        const consoleTool = win.eruda.get && win.eruda.get("console");
+        // Eruda's Console owns the original textarea and Execute/Cancel buttons.
+        // Keep those controls intact and mirror Monaco's text into that textarea,
+        // so Eruda's own Execute handler continues to run the code as usual.
+        const input = consoleTool && consoleTool._$input && consoleTool._$input.get(0);
+        const inputContainer = consoleTool && consoleTool._$inputContainer &&
+          consoleTool._$inputContainer.get(0);
+        if (!input || !inputContainer || !input.parentNode) return false;
 
-        const plugin = {
-          name: "Monaco",
-          init($el) {
-            this.$el = $el;
-            $el.html(
-              '<div class="penguin-monaco-tool" style="height:100%;min-height:0;display:flex;flex-direction:column;background:#111827;color:#e5e7eb;font:12px system-ui">' +
-                '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px;background:#1f2937;border-bottom:1px solid #374151">' +
-                  '<select data-role="mode" style="background:#111827;color:#e5e7eb;border:1px solid #4b5563;border-radius:4px;padding:5px"><option value="execute">Execute JS</option><option value="sources">Sources</option></select>' +
-                  '<select data-role="source" style="display:none;max-width:48%;min-width:120px;background:#111827;color:#e5e7eb;border:1px solid #4b5563;border-radius:4px;padding:5px"><option value="">Choose a source…</option></select>' +
-                  '<button data-role="reload" style="background:#374151;color:white;border:0;border-radius:4px;padding:6px 9px">Reload</button>' +
-                  '<button data-role="run" style="background:#2563eb;color:white;border:0;border-radius:4px;padding:6px 10px">Run JS</button>' +
-                  '<button data-role="apply" style="display:none;background:#047857;color:white;border:0;border-radius:4px;padding:6px 10px">Apply live</button>' +
-                  '<span data-role="status" style="margin-left:auto;color:#9ca3af">Loading Monaco…</span>' +
-                '</div>' +
-                '<div data-role="editor" style="flex:1;min-height:180px;width:100%"></div>' +
-              '</div>'
-            );
-            this.root = $el.get ? $el.get(0) : $el[0];
-            if (!this.root) return;
-            this.mode = this.root.querySelector('[data-role="mode"]');
-            this.source = this.root.querySelector('[data-role="source"]');
-            this.status = this.root.querySelector('[data-role="status"]');
-            this.runButton = this.root.querySelector('[data-role="run"]');
-            this.applyButton = this.root.querySelector('[data-role="apply"]');
-            this.reloadButton = this.root.querySelector('[data-role="reload"]');
-            this.editorHost = this.root.querySelector('[data-role="editor"]');
-            this.sources = [];
-            this.editor = null;
-            this.language = "javascript";
-            this.mode.addEventListener("change", () => this.setMode());
-            this.source.addEventListener("change", () => this.openSource());
-            this.runButton.addEventListener("click", () => this.runCode());
-            this.applyButton.addEventListener("click", () => this.applySource());
-            this.reloadButton.addEventListener("click", () => this.reloadSources());
-            this.setMode();
-            this.loadMonaco();
-          },
-          show() {
-            if (this.$el && this.$el.show) this.$el.show();
-            setTimeout(() => this.editor && this.editor.layout(), 80);
-          },
-          hide() {
-            if (this.$el && this.$el.hide) this.$el.hide();
-          },
-          destroy() {
-            if (this.editor) this.editor.dispose();
-          },
-          setStatus(message, isError) {
-            if (!this.status) return;
-            this.status.textContent = message;
-            this.status.style.color = isError ? "#fca5a5" : "#9ca3af";
-          },
-          loadMonaco() {
-            const base = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/";
-            const startEditor = () => {
-              try {
-                if (!win.require || !win.require.config) throw new Error("Monaco AMD loader is unavailable");
-                win.MonacoEnvironment = {
-                  getWorkerUrl: function () {
-                    const workerBase = base;
-                    const workerCode = "self.MonacoEnvironment = {baseUrl: '" + workerBase + "'}; importScripts('" + workerBase + "vs/base/worker/workerMain.js');";
-                    return "data:text/javascript;charset=utf-8," + encodeURIComponent(workerCode);
-                  }
-                };
-                win.require.config({ paths: { vs: base + "vs" } });
-                win.require(["vs/editor/editor.main"], () => {
-                  if (!this.editorHost || !this.editorHost.isConnected) return;
-                  this.editor = win.monaco.editor.create(this.editorHost, {
-                    value: "// Execute JavaScript in the proxied page context\nconsole.log('Penguin Monaco is ready');",
-                    language: "javascript",
-                    theme: "vs-dark",
-                    automaticLayout: true,
-                    minimap: { enabled: false },
-                    fontSize: 13,
-                    scrollBeyondLastLine: false,
-                    wordWrap: "on",
-                  });
-                  this.setStatus("Monaco ready");
-                  this.reloadSources();
-                }, error => this.setStatus("Monaco failed to initialize: " + String(error), true));
-              } catch (error) {
-                this.setStatus("Monaco error: " + (error.message || error), true);
+        win.__penguinMonacoConsoleInstalled = true;
+        const host = doc.createElement("div");
+        host.dataset.penguinMonacoConsole = "true";
+        host.style.cssText = "display:none;width:100%;height:180px;min-height:120px;overflow:hidden;box-sizing:border-box;";
+        input.parentNode.insertBefore(host, input);
+        // Preserve Eruda's textarea as the value source consumed by its existing
+        // Execute click handler; only its visible editing surface is replaced.
+        input.style.cssText += ";position:absolute!important;width:1px!important;height:1px!important;min-height:1px!important;opacity:0!important;pointer-events:none!important;left:-10000px!important;";
+        const syncVisibility = () => {
+          host.style.display = inputContainer.classList.contains("active") ? "block" : "none";
+          if (host.style.display === "block" && editor) {
+            win.requestAnimationFrame(() => editor.layout());
+          }
+        };
+        const observer = new win.MutationObserver(syncVisibility);
+        observer.observe(inputContainer, { attributes: true, attributeFilter: ["class"] });
+
+        let editor = null;
+        const base = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/";
+        const startEditor = () => {
+          try {
+            if (!win.require || !win.require.config) {
+              throw new Error("Monaco AMD loader is unavailable");
+            }
+            win.MonacoEnvironment = {
+              getWorkerUrl: function () {
+                const workerCode =
+                  "self.MonacoEnvironment = {baseUrl: '" + base +
+                  "'}; importScripts('" + base + "vs/base/worker/workerMain.js');";
+                return "data:text/javascript;charset=utf-8," + encodeURIComponent(workerCode);
               }
             };
-            if (win.monaco && win.monaco.editor) return startEditor();
-            if (win.require && win.require.config) return startEditor();
-            let loader = doc.querySelector('script[data-penguin-monaco-loader]');
-            if (loader) {
-              loader.addEventListener("load", startEditor, { once: true });
-              return;
-            }
+            win.require.config({ paths: { vs: base + "vs" } });
+            win.require(["vs/editor/editor.main"], () => {
+              if (!host.isConnected) return;
+              editor = win.monaco.editor.create(host, {
+                value: input.value || "",
+                language: "javascript",
+                theme: "vs-dark",
+                automaticLayout: true,
+                minimap: { enabled: false },
+                fontSize: 13,
+                scrollBeyondLastLine: false,
+                wordWrap: "on",
+                lineNumbers: "on",
+                tabSize: 2
+              });
+              editor.onDidChangeModelContent(() => {
+                input.value = editor.getValue();
+                input.dispatchEvent(new win.Event("input", { bubbles: true }));
+              });
+              host.addEventListener("pointerdown", () => {
+                // Eruda expands its native Execute area on textarea focus.
+                input.focus();
+                editor.focus();
+              });
+              const execute = inputContainer.querySelector(".execute");
+              if (execute) {
+                editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, () => {
+                  execute.click();
+                });
+              }
+              syncVisibility();
+            }, error => {
+              console.warn("[Penguin] Monaco editor failed to initialize:", error);
+              host.textContent = "Monaco failed to load. Eruda's original editor is still available.";
+              host.style.color = "#fca5a5";
+            });
+          } catch (error) {
+            console.warn("[Penguin] Monaco editor setup failed:", error);
+            host.textContent = "Monaco unavailable: " + (error.message || error);
+            host.style.color = "#fca5a5";
+          }
+        };
+
+        if (win.monaco && win.monaco.editor) {
+          startEditor();
+        } else if (win.require && win.require.config) {
+          startEditor();
+        } else {
+          let loader = doc.querySelector("script[data-penguin-monaco-loader]");
+          if (loader) {
+            loader.addEventListener("load", startEditor, { once: true });
+          } else {
             loader = doc.createElement("script");
             loader.dataset.penguinMonacoLoader = "true";
             loader.src = base + "vs/loader.js";
+            loader.async = true;
             loader.onload = startEditor;
-            loader.onerror = () => this.setStatus("Could not load Monaco from jsDelivr", true);
+            loader.onerror = () => {
+              host.textContent = "Could not load Monaco. Eruda's original editor remains available.";
+              host.style.color = "#fca5a5";
+            };
             (doc.head || doc.documentElement).appendChild(loader);
-          },
-          setMode() {
-            const sourceMode = this.mode.value === "sources";
-            this.source.style.display = sourceMode ? "" : "none";
-            this.reloadButton.style.display = sourceMode ? "" : "none";
-            this.runButton.style.display = sourceMode ? "none" : "";
-            this.applyButton.style.display = sourceMode ? "" : "none";
-            if (sourceMode) this.reloadSources();
-            else if (this.editor) {
-              this.editor.setValue("// Execute JavaScript in the proxied page context\nconsole.log('Hello from Penguin');");
-              this.editor.setModelLanguage(this.editor.getModel(), "javascript");
-              this.setStatus("Ready to execute");
-            }
-          },
-          async reloadSources() {
-            if (!this.source || !this.editor) return;
-            const previous = this.source.value;
-            this.sources = [{ label: "Current document HTML", url: "", kind: "html", inline: doc.documentElement.outerHTML }];
-            Array.from(doc.querySelectorAll("script[src]")).forEach((node, index) => {
-              this.sources.push({ label: "JS · " + (node.src || ("inline script " + index)), url: node.src, kind: "javascript", inline: node.src ? null : node.textContent });
-            });
-            Array.from(doc.querySelectorAll('link[rel~="stylesheet"]')).forEach(node => {
-              this.sources.push({ label: "CSS · " + node.href, url: node.href, kind: "css" });
-            });
-            this.source.innerHTML = '<option value="">Choose a source…</option>';
-            this.sources.forEach((item, index) => {
-              const option = doc.createElement("option");
-              option.value = String(index);
-              option.textContent = item.label;
-              this.source.appendChild(option);
-            });
-            if (previous && this.sources[Number(previous)]) this.source.value = previous;
-            else this.source.value = "0";
-            if (this.mode.value === "sources") await this.openSource();
-          },
-          async openSource() {
-            if (!this.editor || !this.source.value) return;
-            const item = this.sources[Number(this.source.value)];
-            if (!item) return;
-            try {
-              let value = item.inline;
-              if (value == null && item.url) {
-                const response = await win.fetch(item.url, { credentials: "same-origin" });
-                if (!response.ok) throw new Error("HTTP " + response.status);
-                value = await response.text();
-              }
-              value = String(value || "");
-              this.language = item.kind;
-              this.editor.setValue(value);
-              this.editor.setModelLanguage(this.editor.getModel(), item.kind === "html" ? "html" : item.kind);
-              this.setStatus(item.url ? "Loaded " + item.url : "Loaded current document");
-            } catch (error) {
-              this.editor.setValue("// Could not load source\n// " + (error.message || error));
-              this.editor.setModelLanguage(this.editor.getModel(), "javascript");
-              this.setStatus("Source load failed: " + (error.message || error), true);
-            }
-          },
-          runCode() {
-            if (!this.editor) return;
-            try {
-              const result = win.eval(this.editor.getValue());
-              Promise.resolve(result).then(value => {
-                this.setStatus(value === undefined ? "Executed successfully" : "Result: " + String(value).slice(0, 180));
-              }).catch(error => this.setStatus("Runtime error: " + (error.message || error), true));
-            } catch (error) {
-              this.setStatus("Runtime error: " + (error.message || error), true);
-            }
-          },
-          applySource() {
-            if (!this.editor || !this.source.value) return;
-            const item = this.sources[Number(this.source.value)];
-            if (!item) return;
-            const code = this.editor.getValue();
-            try {
-              if (item.kind === "css") {
-                let style = doc.querySelector('style[data-penguin-live-source="' + Number(this.source.value) + '"]');
-                if (!style) {
-                  style = doc.createElement("style");
-                  style.dataset.penguinLiveSource = String(Number(this.source.value));
-                  (doc.head || doc.documentElement).appendChild(style);
-                }
-                style.textContent = code;
-                this.setStatus("CSS applied live (original file unchanged)");
-              } else if (item.kind === "javascript") {
-                win.eval(code);
-                this.setStatus("JavaScript executed (original file unchanged)");
-              } else {
-                this.setStatus("HTML is view-only; live replacement is disabled", true);
-              }
-            } catch (error) {
-              this.setStatus("Apply failed: " + (error.message || error), true);
-            }
           }
-        };
-        try { win.eruda.add(plugin); }
-        catch (error) { console.warn("[Penguin] Could not add Monaco tool:", error); }
+        }
+        return true;
       };
 
-      const openEruda = () => {
+      const initializeErudaHidden = () => {
         try {
           if (!win.eruda) return false;
           if (!win.__penguinErudaInitialized) {
@@ -3379,8 +3290,9 @@ function openPopoutPage() {
             });
             win.__penguinErudaInitialized = true;
           }
-          installMonacoEditorTool();
-          win.eruda.show();
+          // Deliberately do NOT call eruda.show(): Eruda's own floating entry
+          // button is the only control that should open the panel.
+          installMonacoInConsole();
           win.__penguinErudaReady = true;
           return true;
         } catch (error) {
@@ -3389,20 +3301,9 @@ function openPopoutPage() {
         }
       };
 
-      const handleDevtoolsShortcut = (event) => {
-        const key = String(event.key || "").toLowerCase();
-        const shortcut = key === "f12" ||
-          ((event.ctrlKey || event.metaKey) && event.shiftKey && ["i", "j", "c"].includes(key));
-        if (!shortcut) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        openEruda();
-      };
-      win.addEventListener("keydown", handleDevtoolsShortcut, true);
-
       if (win.eruda) {
         win.__penguinErudaLoading = false;
-        return openEruda();
+        return initializeErudaHidden();
       }
 
       const script = doc.createElement("script");
@@ -3410,7 +3311,7 @@ function openPopoutPage() {
       script.async = true;
       script.onload = () => {
         win.__penguinErudaLoading = false;
-        if (!win.eruda || !openEruda()) {
+        if (!initializeErudaHidden()) {
           console.warn("[Penguin Pop Out] Eruda loaded, but did not initialize in the page frame.");
         }
       };
