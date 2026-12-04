@@ -267,6 +267,112 @@
           transform: rotate(360deg);
         }
       }
+      /* Penguin New Tab — Liquid Glass + editable wordmark */
+      :root {
+        --penguin-glass-blur: 26px;
+        --penguin-glass-opacity: .66;
+        --penguin-glass-saturation: 185%;
+        --penguin-glass-border: rgba(255,255,255,.34);
+        --penguin-glass-radius: 26px;
+        --penguin-word-color: #00000086;
+        --penguin-word-font: sans-serif;
+        --penguin-word-size: 120px;
+        --penguin-word-weight: 800;
+        --penguin-word-spacing: -.075em;
+        --penguin-word-shadow: 2px 2px 20px blue, -2px -2px 2px red, 2px 2px 30px #ff0000a3;
+      }
+      body {
+        position: relative;
+        isolation: isolate;
+        padding: 54px 24px;
+      }
+      body::before {
+        content: "";
+        position: fixed;
+        inset: -25%;
+        z-index: -1;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse at 18% 22%, color-mix(in srgb, var(--accent) 23%, transparent), transparent 42%),
+          radial-gradient(ellipse at 82% 78%, rgba(70,115,255,.16), transparent 44%);
+        filter: blur(35px);
+      }
+      .brand {
+        color: var(--penguin-word-color);
+        font-family: var(--penguin-word-font);
+        font-size: clamp(42px, min(var(--penguin-word-size), 14vw), 120px);
+        font-weight: var(--penguin-word-weight);
+        letter-spacing: var(--penguin-word-spacing);
+        line-height: 1.05;
+        margin: 0 0 14px;
+        text-shadow: var(--penguin-word-shadow);
+        -webkit-background-clip: text;
+        background-clip: text;
+        transition: text-shadow .25s ease, color .25s ease, transform .25s ease;
+      }
+      .brand:hover { transform: translateY(-2px) scale(1.015); }
+      .date { margin-bottom: 38px; }
+      .search-box, .shortcut, .shortcut-icon, #addShortcut {
+        border: 1px solid var(--penguin-glass-border);
+        background: color-mix(in srgb, var(--surface) calc(var(--penguin-glass-opacity) * 100%), transparent);
+        backdrop-filter: blur(var(--penguin-glass-blur)) saturate(var(--penguin-glass-saturation));
+        -webkit-backdrop-filter: blur(var(--penguin-glass-blur)) saturate(var(--penguin-glass-saturation));
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -1px 0 rgba(0,0,0,.08), 0 12px 36px rgba(0,0,0,.16);
+        border-radius: var(--penguin-glass-radius);
+      }
+      .search-box {
+        max-width: 660px;
+        padding: 18px 22px;
+        transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+      }
+      .search-box:focus-within {
+        border-color: color-mix(in srgb, var(--accent) 65%, white);
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent), inset 0 1px 0 rgba(255,255,255,.25), 0 16px 42px rgba(0,0,0,.2);
+        transform: translateY(-2px);
+      }
+      .search-box select {
+        background: rgba(255,255,255,.09);
+        border: 1px solid rgba(255,255,255,.12);
+        border-radius: 13px;
+        backdrop-filter: blur(12px);
+      }
+      .shortcuts { gap: 18px; max-width: 700px; }
+      .shortcut {
+        min-height: 104px;
+        padding: 15px 10px;
+        gap: 10px;
+        transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+      }
+      .shortcut:hover, #addShortcut:hover {
+        transform: translateY(-4px);
+        border-color: color-mix(in srgb, var(--accent) 55%, white);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 16px 38px rgba(0,0,0,.22);
+      }
+      .shortcut-icon {
+        width: 48px;
+        height: 48px;
+        border-radius: 17px;
+        background-color: rgba(255,255,255,.1);
+      }
+      #addShortcut {
+        border-radius: var(--penguin-glass-radius);
+        transition: transform .22s ease, box-shadow .22s ease;
+      }
+      .loader {
+        background: rgba(5,8,16,.42);
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+      }
+      @media (max-width: 600px) {
+        body { padding: 38px 18px; }
+        .brand { font-size: clamp(42px, 18vw, 76px); }
+        .search-box { gap: 9px; padding: 14px; }
+        .search-box select { max-width: 112px; padding: 9px 7px; font-size: 14px; }
+        .shortcuts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .brand, .shortcut, #addShortcut, .search-box { transition: none !important; }
+      }
     </style>
     <script>
       try {
