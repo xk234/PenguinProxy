@@ -29,6 +29,64 @@ if (typeof BareMux === "undefined") {
   };
 }
 
+const URL_SHUFFLE_ENABLED_KEY = "scramjet_url_shuffling";
+const URL_SHUFFLE_ALPHABET_KEY = "scramjet_url_shuffle_alphabet";
+
+function createScramjetUrlCodec() {
+  if (localStorage.getItem(URL_SHUFFLE_ENABLED_KEY) !== "true") {
+    return {
+      encode: (value) => (value ? encodeURIComponent(value) : value),
+      decode: (value) => (value ? decodeURIComponent(value) : value),
+    };
+  }
+
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let shuffled = localStorage.getItem(URL_SHUFFLE_ALPHABET_KEY) || "";
+  if (
+    shuffled.length !== alphabet.length ||
+    new Set(shuffled).size !== alphabet.length ||
+    [...shuffled].some((character) => !alphabet.includes(character))
+  ) {
+    const chars = [...alphabet];
+    for (let i = chars.length - 1; i > 0; i--) {
+      const random = new Uint32Array(1);
+      crypto.getRandomValues(random);
+      const j = random[0] % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    shuffled = chars.join("");
+    localStorage.setItem(URL_SHUFFLE_ALPHABET_KEY, shuffled);
+  }
+
+  // Scramjet serializes codec functions and evaluates them in its worker.
+  // Keep every dependency inside each function so the codec also works there.
+  const encode = new Function("alphabet", "shuffled", `
+    return function scramjetShuffleEncode(value) {
+      if (!value) return value;
+      const bytes = new TextEncoder().encode(String(value));
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      const base64 = btoa(binary).replace(/=+$/, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+      return base64.replace(/[A-Za-z0-9_-]/g, (character) => shuffled[alphabet.indexOf(character)]);
+    };
+  `)(alphabet, shuffled);
+
+  const decode = new Function("alphabet", "shuffled", `
+    return function scramjetShuffleDecode(value) {
+      if (!value) return value;
+      let base64 = String(value).replace(/[A-Za-z0-9_-]/g, (character) => alphabet[shuffled.indexOf(character)]);
+      base64 = base64.replace(/-/g, "+").replace(/_/g, "/");
+      base64 += "=".repeat((4 - (base64.length % 4)) % 4);
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    };
+  `)(alphabet, shuffled);
+
+  return { encode, decode };
+}
+
 let scramjet;
 let tabs = [];
 let activeTabId = null;
@@ -261,6 +319,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         all: basePath + "scramjet.all.js",
         sync: basePath + "scramjet.sync.js",
       },
+      codec: createScramjetUrlCodec(),
     });
 
     await withTimeout(scramjet.init(), "Scramjet initialization");
@@ -576,6 +635,19 @@ async function initializeBrowser() {
                 </div>
               </div>
               <div class="settings-panel" id="settings-general">
+                <div class="category-card">
+                  <div class="category-header">
+                    <i class="fa-solid fa-shuffle"></i>
+                    <span>URL Shuffling</span>
+                  </div>
+                  <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+                    <input type="checkbox" id="url-shuffling-toggle" />
+                    <span>Enable Scramjet URL Shuffling</span>
+                  </label>
+                  <p style="font-size:13px;color:var(--text-dim);margin:10px 0 0;line-height:1.5;">
+                    Uses a per-browser randomized URL alphabet. Changing this setting reloads PenguinProxy. This obfuscates proxy paths; it is not encryption or a security boundary.
+                  </p>
+                </div>
                 <div class="category-card">
                   <div class="category-header">
                     <i class="fa-solid fa-database"></i>
@@ -2165,6 +2237,20 @@ function openSettingsView() {
     };
   }
 
+  const urlShuffleToggle = document.getElementById("url-shuffling-toggle");
+  if (urlShuffleToggle) {
+    urlShuffleToggle.checked = localStorage.getItem(URL_SHUFFLE_ENABLED_KEY) === "true";
+    urlShuffleToggle.onchange = () => {
+      const enabled = urlShuffleToggle.checked;
+      if (!confirm("Changing URL shuffling reloads PenguinProxy. Continue?")) {
+        urlShuffleToggle.checked = !enabled;
+        return;
+      }
+      localStorage.setItem(URL_SHUFFLE_ENABLED_KEY, String(enabled));
+      location.reload();
+    };
+  }
+
   document.getElementById("settings-export-btn").onclick = exportSettings;
   document.getElementById("settings-import-btn").onclick = importSettings;
   document.getElementById("settings-reset-btn").onclick = resetAllData;
@@ -2201,6 +2287,8 @@ function exportSettings() {
     "scramjet_darkexclusions",
     "shortcuts",
     "penguinTranslateLanguage",
+    URL_SHUFFLE_ENABLED_KEY,
+    URL_SHUFFLE_ALPHABET_KEY,
   ];
   const data = {};
   keys.forEach((k) => {
