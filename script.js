@@ -3525,9 +3525,22 @@ function openPopoutPage() {
                   const identity = ((node.id || "") + " " + (typeof node.className === "string" ? node.className : "")).toLowerCase();
                   return !!node.shadowRoot || identity.includes("eruda") || node.hasAttribute("data-eruda");
                 });
+                const cloneWithLiveImages = (node) => {
+                  if (node.nodeType === 1 && node.localName === "img" && node.ownerDocument === doc) return node;
+                  if (node.nodeType === 3 || node.nodeType === 8) return doc.importNode(node, false);
+                  if (node.nodeType !== 1 && node.nodeType !== 11) return doc.importNode(node, true);
+                  const copy = node.nodeType === 11
+                    ? doc.createDocumentFragment()
+                    : doc.createElementNS(node.namespaceURI, node.nodeName);
+                  if (node.nodeType === 1) {
+                    Array.from(node.attributes).forEach((attr) => copy.setAttributeNS(attr.namespaceURI, attr.name, attr.value));
+                  }
+                  Array.from(node.childNodes).forEach((child) => copy.appendChild(cloneWithLiveImages(child)));
+                  return copy;
+                };
                 const fragment = doc.createDocumentFragment();
                 Array.from(parsed.body.childNodes).forEach((node) => {
-                  fragment.appendChild(doc.importNode(node, true));
+                  fragment.appendChild(cloneWithLiveImages(node));
                 });
                 liveBody.replaceChildren(fragment);
                 preserved.forEach((node) => {
