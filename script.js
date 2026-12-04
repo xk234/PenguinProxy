@@ -3594,11 +3594,9 @@ function openPopoutPage() {
               host.addEventListener("pointerdown", () => {
                 try { editor.focus(); } catch {}
               });
-              // The custom Monaco source editor receives the complete source; no
-              // Eruda MAX_BEAUTIFY_LEN/MAX_RAW_LEN truncation is applied here.
-              sources.MAX_BEAUTIFY_LEN = Number.MAX_SAFE_INTEGER;
-              sources.MAX_RAW_LEN = Number.MAX_SAFE_INTEGER;
-              setStatus(originalValue.length.toLocaleString() + " characters • full source • no beautify/raw length cap • editable");
+              // This custom Monaco renderer reads data.val directly, bypassing
+              // Eruda's built-in beautify/raw preview truncation path entirely.
+              setStatus(originalValue.length.toLocaleString() + " characters • full source • no preview truncation • editable");
               editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, apply);
             } catch (error) {
               setStatus("Monaco editor creation failed: " + (error.message || error));
