@@ -3045,121 +3045,181 @@ function applyTranslationToTab() {
  */
 function openPopoutPage() {
   const tab = getActiveTab();
-  if (!tab || !tab.frame?.frame) {
+  if (!tab?.frame?.frame) {
     alert("There is no active page to pop out.");
     return;
   }
 
-  let proxiedUrl = tab.frame.frame.src;
+  const sourceFrame = tab.frame.frame;
+  let proxiedUrl = sourceFrame.src;
   try {
-    const current = tab.frame.frame.contentWindow?.location?.href;
-    if (current && current !== "about:blank" && !current.startsWith("blob:")) {
-      proxiedUrl = current;
-    }
+    const current = sourceFrame.contentWindow.location.href;
+    if (current && current !== "about:blank" && !current.startsWith("blob:")) proxiedUrl = current;
   } catch {}
-  if (!proxiedUrl || proxiedUrl === "NT.html") {
+  if (!proxiedUrl || proxiedUrl === "NT.html" || proxiedUrl.endsWith("/NT.html")) {
     alert("Open a website first, then use Pop Out Page.");
     return;
   }
 
-  // Open synchronously during the click so popup blockers recognize the gesture.
+  // Open synchronously in the click handler so popup blockers recognize the gesture.
   const popup = window.open("about:blank", "_blank");
   if (!popup) {
     alert("Popup blocked. Allow popups for PenguinProxy and try again.");
     return;
   }
 
-  const safeUrl = String(proxiedUrl).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  const initialTitle = String(tab.title || "Penguin").replace(/[&<>"]/g, "");
-  const shellHtml = `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${initialTitle}</title>
-<link id="shell-favicon" rel="icon" href="logo.webp">
-<style>
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080b12}
-#popout-shell{position:fixed;inset:0;width:100%;height:100%;border:0;background:#080b12}
-</style></head><body>
-<iframe id="popout-shell" src="${safeUrl}" allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write" allowfullscreen></iframe>
-<script>
-(function(){
-  var frame=document.getElementById("popout-shell");
-  var titleNode=document.querySelector("title");
-  var iconNode=document.getElementById("shell-favicon");
-  var lastTitle="";
-  var lastIcon="";
-  var dirty=false;
-  function setIcon(href){
-    if(!href||href==="about:blank")return;
-    try{var u=new URL(href,frame.contentWindow.location.href);if(u.protocol==="javascript:")return;
-      if(lastIcon!==u.href){lastIcon=u.href;iconNode.href=u.href;}}catch(e){}
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[ch]);
   }
-  function syncChrome(){
-    try{
-      var d=frame.contentDocument;
-      if(!d)return;
-      var t=d.title||"Penguin";
-      if(t!==lastTitle){lastTitle=t;titleNode.textContent=t;}
-      var icon=d.querySelector('link[rel~="icon"],link[rel="shortcut icon"]');
-      if(icon)setIcon(icon.href);
-    }catch(e){}
-  }
-  function installPopupInterceptor(){
-    try{
-      var w=frame.contentWindow,d=w.document;
-      if(w.__penguinPopoutPatched)return;
-      w.__penguinPopoutPatched=true;
-      w.open=function(url,target,features){
-        if(url==null||url==="")return frame.contentWindow;
-        try{frame.src=new URL(String(url),w.location.href).href;}catch(e){frame.src=String(url);}
-        return frame.contentWindow;
-      };
-      d.addEventListener("click",function(event){
-        var a=event.target&&event.target.closest?event.target.closest("a[target]"):null;
-        if(!a||!a.href||a.target==="_self")return;
-        event.preventDefault();event.stopPropagation();
-        frame.src=a.href;
-      },true);
-      d.addEventListener("submit",function(event){
-        var form=event.target;
-        if(form&&form.target&&form.target!=="_self"){
-          event.preventDefault();event.stopPropagation();
-          try{form.target="_self";form.submit();}catch(e){}
-        }
-      },true);
-      d.addEventListener("input",function(){dirty=true;w.__penguinPopoutDirty=true;},{capture:true});
-      d.addEventListener("change",function(){dirty=true;w.__penguinPopoutDirty=true;},{capture:true});
-      d.addEventListener("submit",function(){dirty=false;w.__penguinPopoutDirty=false;},true);
-    }catch(e){}
-  }
-  frame.addEventListener("load",function(){
-    installPopupInterceptor();syncChrome();
-    try{
-      var d=frame.contentDocument;
-      if(d&&d.documentElement)new MutationObserver(syncChrome).observe(d.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["href"]});
-    }catch(e){}
-  });
-  setInterval(function(){installPopupInterceptor();syncChrome();},900);
-  // Warn only after the user has edited a form; never trap a clean tab.
-  window.addEventListener("beforeunload",function(event){
-    try{
-      if(frame.contentWindow.__penguinPopoutDirty){
-        event.preventDefault();event.returnValue="";
-      }
-    }catch(e){}
-  });
-})();
-</script>
-</body></html>`;
+
+  const initialTitle = escapeHtml(tab.title || "Penguin");
+  const fallbackIcon = new URL("logo.webp", location.href).href;
+  const SANDBOX = "allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts";
+  const ALLOW = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen; microphone; camera; display-capture";
+
   try {
     popup.document.open();
-    popup.document.write(shellHtml);
+    popup.document.write(
+      '<!doctype html><html><head><meta charset="utf-8"><title>' + initialTitle + '</title>' +
+      '<link id="popout-icon" rel="icon" href="' + fallbackIcon + '">' +
+      '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}' +
+      '#shell{position:fixed;inset:0;width:100%;height:100%;border:0;background:#000}</style>' +
+      '</head><body><iframe id="shell" src="xd://" title="Penguin shell" sandbox="' + SANDBOX +
+      '" allow="' + ALLOW + '"></iframe></body></html>'
+    );
     popup.document.close();
-    popup.focus();
+    popup.document.title = tab.title || "Penguin";
   } catch (error) {
     try { popup.close(); } catch {}
-    console.error("[Penguin Pop Out]", error);
     alert("Could not create the pop-out shell: " + (error?.message || error));
+    return;
   }
+
+  function antiCloseScript() {
+    return '(function(){if(window.__penguinAntiCloseInstalled)return;window.__penguinAntiCloseInstalled=true;' +
+      'window.addEventListener("beforeunload",function(e){if(window.__penguinFormDirty){e.preventDefault();e.returnValue="This page may have unsaved changes.";}});' +
+      'try{history.pushState({penguinGuard:true},"",location.href);}catch(e){}' +
+      'window.addEventListener("popstate",function(){try{history.pushState({penguinGuard:true},"",location.href);}catch(e){}});' +
+      'document.addEventListener("input",function(){window.__penguinFormDirty=true;},true);' +
+      'document.addEventListener("change",function(){window.__penguinFormDirty=true;},true);' +
+      'document.addEventListener("submit",function(e){window.__penguinFormDirty=true;var f=e.target;if(f&&String(f.method).toLowerCase()==="post")window.__penguinPostPending=true;},true);' +
+      'window.addEventListener("pageshow",function(){window.__penguinPostPending=false;},true);})();';
+  }
+
+  function inject(doc, code) {
+    try {
+      const script = doc.createElement("script");
+      script.textContent = code;
+      (doc.head || doc.documentElement || doc.body).appendChild(script);
+      return true;
+    } catch { return false; }
+  }
+
+  const innerHtml =
+    '<!doctype html><html><head><meta charset="utf-8"><title>' + initialTitle + '</title>' +
+    '<link rel="icon" href="' + fallbackIcon + '">' +
+    '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}' +
+    '#main{position:fixed;inset:0;width:100%;height:100%;border:0;margin:0}</style>' +
+    '</head><body style="margin:0;background:#000">' +
+    '<iframe id="main" src="' + escapeHtml(proxiedUrl) + '" style="position:fixed;inset:0;width:100%;height:100%;border:0;margin:0" ' +
+    'sandbox="' + SANDBOX + '" allow="' + ALLOW + '" referrerpolicy="no-referrer" allowfullscreen loading="eager"></iframe>' +
+    '</body></html>';
+
+  function syncOuterChrome(shellDoc) {
+    try {
+      const main = shellDoc.getElementById("main");
+      if (!main) return;
+      const pageDoc = main.contentDocument;
+      if (!pageDoc) return;
+      if (pageDoc.title) popup.document.title = pageDoc.title;
+      const icon = pageDoc.querySelector('link[rel~="icon"],link[rel="shortcut icon"]');
+      if (icon) {
+        const href = new URL(icon.getAttribute("href") || icon.href, main.contentWindow.location.href).href;
+        if (/^(https?:|data:image\/|blob:)/i.test(href)) {
+          let link = popup.document.getElementById("popout-icon");
+          if (!link) {
+            link = popup.document.createElement("link");
+            link.id = "popout-icon";
+            link.rel = "icon";
+            popup.document.head.appendChild(link);
+          }
+          link.href = href;
+        }
+      }
+    } catch {}
+  }
+
+  function installShell() {
+    const shell = popup.document.getElementById("shell");
+    if (!shell) return;
+    let finished = false;
+    function fill() {
+      if (finished) return;
+      try {
+        const doc = shell.contentDocument;
+        if (!doc) throw new Error("shell document unavailable");
+        doc.open();
+        doc.write(innerHtml);
+        doc.close();
+        finished = true;
+        inject(doc, antiCloseScript());
+        const main = doc.getElementById("main");
+        if (!main) return;
+        main.addEventListener("load", () => {
+          try {
+            const w = main.contentWindow;
+            const pageDoc = main.contentDocument;
+            if (!w.__penguinPopoutPatched) {
+              w.__penguinPopoutPatched = true;
+              w.open = function(url) {
+                if (url) {
+                  try { main.src = new URL(String(url), w.location.href).href; }
+                  catch { main.src = String(url); }
+                }
+                return w;
+              };
+              pageDoc.addEventListener("click", (event) => {
+                const a = event.target?.closest?.("a[target]");
+                if (!a || !a.href || a.target === "_self") return;
+                event.preventDefault();
+                event.stopPropagation();
+                main.src = a.href;
+              }, true);
+              pageDoc.addEventListener("submit", (event) => {
+                const form = event.target;
+                if (form?.target && form.target !== "_self") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  form.target = "_self";
+                  form.submit();
+                }
+              }, true);
+              inject(pageDoc, antiCloseScript());
+            }
+          } catch {
+            // The proxy may still enforce a cross-origin boundary; top-level sync remains best-effort.
+          }
+          syncOuterChrome(doc);
+        });
+        setInterval(() => syncOuterChrome(doc), 700);
+        popup.focus();
+      } catch (error) {
+        console.warn("[Penguin Pop Out] shell iframe not writable yet:", error);
+      }
+    }
+
+    // Match the supplied xd:// outer shell flow, with its about:blank fallback.
+    shell.addEventListener("load", fill, { once: true });
+    setTimeout(() => {
+      if (finished) return;
+      try { shell.src = "about:blank"; } catch {}
+      setTimeout(fill, 180);
+    }, 180);
+  }
+
+  installShell();
 }
 
 function injectAudioDetector(iframe) {
