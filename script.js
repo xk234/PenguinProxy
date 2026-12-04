@@ -292,6 +292,34 @@ function addToHistory(url, title) {
   saveHistory();
 }
 
+function initializeNekoPet() {
+  if (window.__penguinNeko || window.__penguinNekoLoading) return;
+  window.__penguinNekoLoading = true;
+
+  const script = document.createElement("script");
+  script.src = "https://neko-x.pages.dev/neko.js";
+  script.async = true;
+  script.onload = () => {
+    try {
+      if (typeof window.Neko !== "function") {
+        throw new Error("The Neko API loaded, but window.Neko was not found.");
+      }
+      const neko = new window.Neko();
+      neko.start();
+      window.__penguinNeko = neko;
+    } catch (error) {
+      console.warn("[Neko] Could not initialize the desktop pet:", error);
+    } finally {
+      window.__penguinNekoLoading = false;
+    }
+  };
+  script.onerror = () => {
+    window.__penguinNekoLoading = false;
+    console.warn("[Neko] Could not load https://neko-x.pages.dev/neko.js");
+  };
+  document.head.appendChild(script);
+}
+
 document.addEventListener("DOMContentLoaded", async function () {
   const root = document.getElementById("app");
   const withTimeout = (promise, label, ms = 20000) =>
@@ -422,6 +450,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     else applyTheme("dark");
     if (localStorage.getItem("snowEnabled") === "true") toggleSnow(true);
     initializeBrowser();
+    initializeNekoPet();
     initCustomBackground();
     applyCustomColors();
 
