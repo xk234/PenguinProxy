@@ -3381,19 +3381,36 @@ function openPopoutPage() {
             this.__penguinSourceEditor = null;
           }
           this._renderHtml(
-            '<div class="penguin-source-editor" style="height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden">' +
+            '<div class="penguin-source-editor" style="height:100%;min-height:260px;display:flex;flex-direction:column;overflow:hidden;position:relative">' +
               '<div class="penguin-source-toolbar" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 9px;border-bottom:1px solid var(--border,#444);font:12px system-ui">' +
                 '<span class="penguin-source-label" style="flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>' +
                 '<button type="button" data-action="apply" style="padding:5px 9px">Apply</button>' +
                 '<button type="button" data-action="reset" style="padding:5px 9px">Reset</button>' +
                 '<span class="penguin-source-status" role="status" style="width:100%;opacity:.75"></span>' +
               '</div>' +
-              '<div class="penguin-source-monaco" style="flex:1;min-height:180px;width:100%;overflow:hidden"></div>' +
+              '<div class="penguin-source-monaco" style="flex:1;min-height:220px;height:calc(100% - 62px);width:100%;overflow:hidden;position:relative;cursor:text;pointer-events:auto"></div>' +
             '</div>',
             false
           );
           const root = this._$el && this._$el.get ? this._$el.get(0) : null;
           const host = root && root.querySelector(".penguin-source-monaco");
+          const shadowRoot = root && root.getRootNode && root.getRootNode();
+          if (shadowRoot && shadowRoot.nodeType === 11 && !shadowRoot.querySelector('link[data-penguin-monaco-css]')) {
+            const css = doc.createElement("link");
+            css.rel = "stylesheet";
+            css.href = base + "vs/editor/editor.main.css";
+            css.dataset.penguinMonacoCss = "true";
+            shadowRoot.appendChild(css);
+            const codicons = doc.createElement("link");
+            codicons.rel = "stylesheet";
+            codicons.href = base + "vs/base/browser/ui/codicons/codicon/codicon.css";
+            codicons.dataset.penguinMonacoCss = "true";
+            shadowRoot.appendChild(codicons);
+            const shadowStyle = doc.createElement("style");
+            shadowStyle.dataset.penguinMonacoCss = "true";
+            shadowStyle.textContent = '.penguin-source-monaco,.penguin-source-monaco *{cursor:text!important;pointer-events:auto!important;user-select:text!important;-webkit-user-select:text!important}.penguin-source-monaco .monaco-editor,.penguin-source-monaco .monaco-editor *{box-sizing:content-box}.penguin-source-monaco .inputarea{cursor:text!important;opacity:0!important}.penguin-source-monaco .cursor{visibility:visible!important;opacity:1!important}.penguin-source-monaco .view-lines{cursor:text!important}.penguin-source-monaco .monaco-scrollable-element{overflow:hidden!important}';
+            shadowRoot.appendChild(shadowStyle);
+          }
           const label = root && root.querySelector(".penguin-source-label");
           const status = root && root.querySelector(".penguin-source-status");
           const applyButton = root && root.querySelector('[data-action="apply"]');
@@ -3413,7 +3430,8 @@ function openPopoutPage() {
             const value = editor.getValue();
             try {
               if (type === "css") {
-                let style = doc.querySelector('style[data-penguin-source-override="' + CSS.escape(sourceUrl) + '"]');
+                let style = Array.from(doc.querySelectorAll("style[data-penguin-source-override]"))
+                  .find((node) => node.dataset.penguinSourceOverride === sourceUrl);
                 if (!style) {
                   style = doc.createElement("style");
                   style.dataset.penguinSourceOverride = sourceUrl;
@@ -3429,11 +3447,23 @@ function openPopoutPage() {
                 script.remove();
                 setStatus("JavaScript executed again in the page. This does not replace the original downloaded script or persist after reload.");
               } else if (type === "html") {
-                if (!win.confirm("Apply this HTML by rebuilding the current document? Existing page event listeners and runtime state may be lost.")) return;
+                if (!win.confirm("Apply the edited HTML to the page body? The current head, loaded scripts, and Eruda panel will be preserved, but body event handlers and runtime state may be affected.")) return;
                 const parsed = new win.DOMParser().parseFromString(value, "text/html");
-                if (!parsed.documentElement) throw new Error("The edited HTML could not be parsed.");
-                doc.replaceChild(doc.importNode(parsed.documentElement, true), doc.documentElement);
-                setStatus("HTML document rebuilt. Page scripts may need to initialize again.");
+                if (!parsed.body) throw new Error("The edited HTML could not be parsed.");
+                const liveBody = doc.body;
+                if (!liveBody) throw new Error("The current page has no body element.");
+                const preserved = Array.from(liveBody.children).filter((node) => {
+                  const identity = ((node.id || "") + " " + (typeof node.className === "string" ? node.className : "")).toLowerCase();
+                  return !!node.shadowRoot || identity.includes("eruda") || node.hasAttribute("data-eruda");
+                });
+                const fragment = doc.createDocumentFragment();
+                Array.from(parsed.body.childNodes).forEach((node) => {
+                  fragment.appendChild(doc.importNode(node, true));
+                });
+                liveBody.replaceChildren(fragment);
+                preserved.forEach((node) => liveBody.appendChild(node));
+                if (parsed.title) doc.title = parsed.title;
+                setStatus("Body HTML applied. Existing head, scripts, and preserved Eruda UI remain in place; page runtime state may still be affected.");
               } else {
                 setStatus("This source type is editable, but has no live Apply operation.");
               }
@@ -3450,6 +3480,8 @@ function openPopoutPage() {
           loadMonaco(() => {
             if (disposed || !host.isConnected) return;
             try {
+              const bounds = host.getBoundingClientRect();
+              if (!bounds.height) host.style.height = "320px";
               editor = win.monaco.editor.create(host, {
                 value: originalValue,
                 language,
@@ -3461,10 +3493,22 @@ function openPopoutPage() {
                 wordWrap: "on",
                 lineNumbers: "on",
                 tabSize: 2,
-                readOnly: false
+                readOnly: false,
+                domReadOnly: false,
+                cursorBlinking: "blink",
+                cursorStyle: "line",
+                renderLineHighlight: "all",
+                mouseWheelZoom: true,
+                contextmenu: true
               });
               this.__penguinSourceEditor = editor;
+              win.requestAnimationFrame(() => {
+                try { editor.layout(); editor.focus(); } catch {}
+              });
               editor.onDidChangeModelContent(() => setStatus("Unsaved edits"));
+              host.addEventListener("pointerdown", () => {
+                try { editor.focus(); } catch {}
+              });
               setStatus(originalValue.length.toLocaleString() + " characters • editable • loaded on demand");
               editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, apply);
             } catch (error) {
