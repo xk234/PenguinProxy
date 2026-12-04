@@ -292,32 +292,55 @@ function addToHistory(url, title) {
   saveHistory();
 }
 
-function initializeNekoPet() {
-  if (window.__penguinNeko || window.__penguinNekoLoading) return;
-  window.__penguinNekoLoading = true;
+const NEKO_ENABLED_KEY = "penguin_neko_enabled";
 
-  const script = document.createElement("script");
-  script.src = "https://neko-x.pages.dev/neko.js";
-  script.async = true;
-  script.onload = () => {
+function startNekoPet() {
+  if (localStorage.getItem(NEKO_ENABLED_KEY) === "false") return;
+  if (window.__penguinNeko) return;
+
+  if (typeof window.Neko === "function") {
     try {
-      if (typeof window.Neko !== "function") {
-        throw new Error("The Neko API loaded, but window.Neko was not found.");
-      }
       const neko = new window.Neko();
       neko.start();
       window.__penguinNeko = neko;
     } catch (error) {
-      console.warn("[Neko] Could not initialize the desktop pet:", error);
-    } finally {
-      window.__penguinNekoLoading = false;
+      console.warn("[Neko] Could not start the desktop pet:", error);
     }
+    return;
+  }
+
+  if (window.__penguinNekoLoading) return;
+  window.__penguinNekoLoading = true;
+  const script = document.createElement("script");
+  script.src = "https://neko-x.pages.dev/neko.js";
+  script.async = true;
+  script.onload = () => {
+    window.__penguinNekoLoading = false;
+    startNekoPet();
   };
   script.onerror = () => {
     window.__penguinNekoLoading = false;
     console.warn("[Neko] Could not load https://neko-x.pages.dev/neko.js");
   };
   document.head.appendChild(script);
+}
+
+function stopNekoPet() {
+  const neko = window.__penguinNeko;
+  if (neko && typeof neko.stop === "function") {
+    try {
+      neko.stop();
+    } catch (error) {
+      console.warn("[Neko] Could not stop the desktop pet:", error);
+    }
+  }
+  window.__penguinNeko = null;
+}
+
+function setNekoEnabled(enabled) {
+  localStorage.setItem(NEKO_ENABLED_KEY, String(enabled));
+  if (enabled) startNekoPet();
+  else stopNekoPet();
 }
 
 document.addEventListener("DOMContentLoaded", async function () {
@@ -450,7 +473,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     else applyTheme("dark");
     if (localStorage.getItem("snowEnabled") === "true") toggleSnow(true);
     initializeBrowser();
-    initializeNekoPet();
+    if (localStorage.getItem(NEKO_ENABLED_KEY) !== "false") startNekoPet();
     initCustomBackground();
     applyCustomColors();
 
@@ -727,6 +750,19 @@ async function initializeBrowser() {
               <div class="settings-panel" id="settings-general">
                 <div class="category-card">
                   <div class="category-header">
+                    <i class="fa-solid fa-cat"></i>
+                    <span>Neko Desktop Pet</span>
+                  </div>
+                  <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+                    <input type="checkbox" id="neko-enabled-toggle" />
+                    <span>Enable Neko</span>
+                  </label>
+                  <p style="font-size:13px;color:var(--text-dim);margin:10px 0 0;line-height:1.5;">
+                    Show the Neko desktop pet in PenguinProxy. Neko is loaded from neko-x.pages.dev. Click the cat to pause or resume; right-click for its controls.
+                  </p>
+                </div>
+                <div class="category-card">
+                  <div class="category-header">
                     <i class="fa-solid fa-shuffle"></i>
                     <span>URL Shuffling</span>
                   </div>
@@ -787,6 +823,10 @@ async function initializeBrowser() {
                     <a href="https://discord.com/users/1384205871571271701" target="_blank" rel="noopener noreferrer" class="about-link">
                       <i class="fa-brands fa-discord"></i>
                       made by penguin nuggets
+                    </a>
+                    <a href="https://github.com/xclounkit234x" target="_blank" rel="noopener noreferrer" class="about-link">
+                      <i class="fa-brands fa-github"></i>
+                      modified by xclounkit234x
                     </a>
                   </div>
                 </div>
@@ -2327,6 +2367,12 @@ function openSettingsView() {
     };
   }
 
+  const nekoEnabledToggle = document.getElementById("neko-enabled-toggle");
+  if (nekoEnabledToggle) {
+    nekoEnabledToggle.checked = localStorage.getItem(NEKO_ENABLED_KEY) !== "false";
+    nekoEnabledToggle.onchange = () => setNekoEnabled(nekoEnabledToggle.checked);
+  }
+
   const urlShuffleToggle = document.getElementById("url-shuffling-toggle");
   if (urlShuffleToggle) {
     urlShuffleToggle.checked = localStorage.getItem(URL_SHUFFLE_ENABLED_KEY) === "true";
@@ -2379,6 +2425,7 @@ function exportSettings() {
     "penguinTranslateLanguage",
     URL_SHUFFLE_ENABLED_KEY,
     URL_SHUFFLE_ALPHABET_KEY,
+    NEKO_ENABLED_KEY,
   ];
   const data = {};
   keys.forEach((k) => {
@@ -2448,6 +2495,7 @@ function resetAllData() {
     "penguinTranslateLanguage",
     URL_SHUFFLE_ENABLED_KEY,
     URL_SHUFFLE_ALPHABET_KEY,
+    NEKO_ENABLED_KEY,
   ];
   keys.forEach((k) => localStorage.removeItem(k));
   alert("All data reset. Reloading...");
