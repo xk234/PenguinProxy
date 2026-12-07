@@ -150,7 +150,7 @@ async function hasOfflinePage(url) {
     const timeout = setTimeout(() => resolve(false), 1200);
     channel.port1.onmessage = (event) => {
       clearTimeout(timeout);
-      resolve(Boolean(event.data && event.data.ok));
+      resolve(Boolean(event.data && event.data.ok && !event.data.active));
       channel.port1.close();
     };
     try {
