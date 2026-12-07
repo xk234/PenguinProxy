@@ -146,16 +146,88 @@ function wispForUrl(url) {
   return localStorage.getItem("proxServer") || DEFAULT_WISP;
 }
 
+// A successful setTransport() only means the transport module was configured;
+// it does not prove that the remote Wisp endpoint accepts WebSocket connections.
+// Probe each endpoint before selecting it so blocked/offline servers are skipped.
+function probeWispEndpoint(url, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    let socket;
+    let settled = false;
+    const finish = (available) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (socket && socket.readyState < WebSocket.CLOSING) {
+        try { socket.close(); } catch {}
+      }
+      resolve(available);
+    };
+
+    const timeout = setTimeout(() => finish(false), timeoutMs);
+    try {
+      socket = new WebSocket(url);
+      socket.addEventListener("open", () => finish(true), { once: true });
+      socket.addEventListener("error", () => finish(false), { once: true });
+      socket.addEventListener("close", () => finish(false), { once: true });
+    } catch {
+      finish(false);
+    }
+  });
+}
+
 async function ensureWispForUrl(url) {
-  const wisp = wispForUrl(url);
-  try {
-    await setWispTransport(wisp);
-  } catch (error) {
-    console.error("[wisp]", error);
-    throw new Error(
-      `Could not initialize the proxy transport for (${wisp}): ${error?.message || "Unknown connection error"}`,
-    );
+  const preferred = wispForUrl(url);
+  // Keep the user's chosen endpoint first, then try every built-in and custom
+  // endpoint once. This also allows app-specific Wisps to fall back normally.
+  const candidates = [...new Set(getWispUrls(preferred))];
+  const failures = [];
+
+  for (const candidate of candidates) {
+    const reachable = await probeWispEndpoint(candidate);
+    if (!reachable) {
+      failures.push(`${candidate}: WebSocket connection failed or timed out`);
+      continue;
+    }
+
+    try {
+      await setWispTransport(candidate);
+      localStorage.setItem("proxServerActive", candidate);
+
+      if (candidate !== preferred) {
+        console.warn(
+          `[wisp] Preferred server ${preferred} is unavailable; switched to ${candidate}.`,
+        );
+        if (typeof Notify !== "undefined") {
+          const name =
+            [...WISP_SERVERS, ...getStoredWisps()].find((server) => server.url === candidate)?.name ||
+            candidate;
+          Notify.warning?.(
+            "Wisp server fallback",
+            `The selected server was unreachable. Connected through ${name} instead.`,
+          );
+        }
+      }
+
+      // Keep the service worker's routing metadata in sync with the selected
+      // transport; the actual BareMux transport is configured above.
+      if (navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({
+          type: "config",
+          wispurl: candidate,
+          wispurls: getWispUrls(candidate),
+        });
+      }
+      return candidate;
+    } catch (error) {
+      failures.push(`${candidate}: ${error?.message || "transport setup failed"}`);
+      console.warn(`[wisp] Could not configure ${candidate}; trying the next server.`, error);
+    }
   }
+
+  localStorage.removeItem("proxServerActive");
+  throw new Error(
+    `No available Wisp server. Tried ${candidates.length} endpoint(s). ${failures.join(" | ")}`,
+  );
 }
 
 async function navigateWithWisp(tab, url) {
