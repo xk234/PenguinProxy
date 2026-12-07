@@ -15,7 +15,7 @@ importScripts(
 );
 
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
-const scramjet = new ScramjetServiceWorker({ prefix: basePath });
+const scramjet = new ScramjetServiceWorker({ prefix: basePath + "sjx/" });
 
 // Scramjet's built-in loadConfig message handler updates this.config, but
 // does not rebuild its module-level codec functions. If the worker loaded an
