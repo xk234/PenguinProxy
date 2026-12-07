@@ -102,61 +102,6 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-let wispConfig = {};
-let resolveConfigReady;
-const configReadyPromise = new Promise(
-  (resolve) => (resolveConfigReady = resolve),
-);
-
-const DEFAULT_WISPS = [
-  "wss://anura.pro/",
-  "wss://hurt-agata-liventcord-api-7072e9a6.koyeb.app/",
-  "wss://reeyukiwisp.onrender.com/",
-  "wss://wisp.mercurywork.shop/",
-  "wss://dash.goip.de/wisp/",
-];
-
-let wispPool = [];
-let wispIndex = 0;
-
-function dedupeWispUrls(urls) {
-  const seen = new Set();
-  return (urls || []).filter(
-    (u) => u && typeof u === "string" && !seen.has(u) && seen.add(u),
-  );
-}
-
-function currentWisp() {
-  if (!wispPool.length) return null;
-  return wispPool[wispIndex % wispPool.length];
-}
-
-
-self.addEventListener("message", ({ data }) => {
-  if (data.type === "config" && data.wispurl) {
-    const urls =
-      Array.isArray(data.wispurls) && data.wispurls.length
-        ? data.wispurls
-        : [data.wispurl];
-    wispPool = dedupeWispUrls([...urls, ...DEFAULT_WISPS]);
-    wispIndex = 0;
-    wispConfig.wispurl = data.wispurl;
-    if (resolveConfigReady) {
-      resolveConfigReady();
-      resolveConfigReady = null;
-    }
-  }
-});
-
-setTimeout(() => {
-  if (!wispPool.length && resolveConfigReady) {
-    wispPool = dedupeWispUrls(DEFAULT_WISPS);
-    wispConfig.wispurl = wispPool[0];
-    resolveConfigReady();
-    resolveConfigReady = null;
-  }
-}, 1000);
-
 scramjet.addEventListener("request", async (e) => {
   e.response = (async () => {
     const cacheable = isAppHtmlRequest(e.url, e.method);
@@ -168,10 +113,10 @@ scramjet.addEventListener("request", async (e) => {
       }
     }
 
-    const MAX_RETRIES = Math.max(wispPool.length, 1);
+    // One retry is enough for a transient failure; Wisp selection is owned by the page.
     let lastErr;
 
-    for (let i = 0; i <= MAX_RETRIES; i++) {
+    for (let i = 0; i <= 1; i++) {
       try {
         const response = await scramjet.client.fetch(e.url, {
           method: e.method,
@@ -201,7 +146,6 @@ scramjet.addEventListener("request", async (e) => {
           errMsg.includes("reset") ||
           errMsg.includes("network");
         if (!isRetryable || i === MAX_RETRIES || e.method !== "GET") break;
-        wispIndex++;
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
     }
