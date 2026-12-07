@@ -561,7 +561,8 @@ document.addEventListener("DOMContentLoaded", async function () {
           "BareMux did not finish loading before PenguinProxy startup. Reload the page and check the BareMux module script."
         );
       }
-      bareMuxConnection = new BareMux.BareMuxConnection(basePath + "bareworker.js");
+      // Version the SharedWorker URL so clients left behind by older deployments cannot hand out stale MessagePorts.
+      bareMuxConnection = new BareMux.BareMuxConnection(basePath + "bareworker.js?build=20261207-2");
       try {
         await setWispTransport(currentWisp);
       } catch (error) {
@@ -739,7 +740,7 @@ async function initializeBrowser() {
       );
     } catch (e) {}
   };
-  homeIframe.src = "NT.html";
+  homeIframe.src = new URL("/NT.html", window.location.origin).href;
   homeIframe.setAttribute("loading", "eager");
   homeView.appendChild(homeIframe);
   const gamesView = document.createElement("div");
@@ -2166,7 +2167,8 @@ function createTab(makeActive = true) {
     isPlayingAudio: false,
   };
 
-  frame.frame.src = "NT.html";
+  // Keep the internal tab sentinel as NT.html, but resolve the document from the site root.
+  frame.frame.src = new URL("/NT.html", window.location.origin).href;
 
   frame.addEventListener("urlchange", (e) => {
     if (e.url.startsWith("blob:")) {
@@ -2254,10 +2256,14 @@ function createTab(makeActive = true) {
       }
     } catch {}
 
-    if (frame.frame.contentWindow.location.href.includes("NT.html")) {
-      tab.title = "New Tab";
-      tab.url = "";
-      tab.favicon = null;
+    try {
+      if (frame.frame.contentWindow.location.href.includes("NT.html")) {
+        tab.title = "New Tab";
+        tab.url = "";
+        tab.favicon = null;
+      }
+    } catch {
+      // Cross-origin pages do not expose Location.href; leave their tab metadata intact.
     }
 
     updateTabsUI();
