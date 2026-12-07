@@ -146,7 +146,33 @@ function wispForUrl(url) {
   return localStorage.getItem("proxServer") || DEFAULT_WISP;
 }
 
+async function hasOfflinePage(url) {
+  const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (!worker || typeof MessageChannel === "undefined") return false;
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => resolve(false), 1200);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timeout);
+      resolve(Boolean(event.data && event.data.ok));
+      channel.port1.close();
+    };
+    try {
+      worker.postMessage({ type: "penguin-offline-has-page", url }, [channel.port2]);
+    } catch {
+      clearTimeout(timeout);
+      resolve(false);
+    }
+  });
+}
+
 async function ensureWispForUrl(url) {
+  // A fully captured page is replayed from the service worker's local cache.
+  // Do not require a Wisp connection just to open saved content offline.
+  if (await hasOfflinePage(url)) {
+    console.info("[Penguin offline] Replaying saved page without a Wisp connection:", url);
+    return;
+  }
   const wisp = wispForUrl(url);
   try {
     await setWispTransport(wisp);
