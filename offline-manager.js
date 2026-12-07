@@ -1,13 +1,17 @@
 (() => {
   const DB_NAME = "penguin-offline-library";
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value || "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   function openDb() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains("pages")) request.result.createObjectStore("pages", { keyPath: "id" });
+        const db = request.result;
+        const store = db.objectStoreNames.contains("pages")
+          ? request.transaction.objectStore("pages")
+          : db.createObjectStore("pages", { keyPath: "id" });
+        if (!store.indexNames.contains("byUrl")) store.createIndex("byUrl", "url", { unique: false });
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
