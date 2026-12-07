@@ -20,14 +20,6 @@ if (!localStorage.getItem("proxServer")) {
   localStorage.setItem("proxServer", wispUrl);
 }
 
-if (typeof BareMux === "undefined") {
-  BareMux = {
-    BareMuxConnection: class {
-      constructor() {}
-      setTransport() {}
-    },
-  };
-}
 
 const URL_SHUFFLE_ENABLED_KEY = "scramjet_url_shuffling";
 const URL_SHUFFLE_ALPHABET_KEY = "scramjet_url_shuffle_alphabet";
@@ -460,6 +452,14 @@ document.addEventListener("DOMContentLoaded", async function () {
       }
       reg.update();
 
+      if (
+        typeof BareMux === "undefined" ||
+        typeof BareMux.BareMuxConnection !== "function"
+      ) {
+        throw new Error(
+          "BareMux did not finish loading before PenguinProxy startup. Reload the page and check the BareMux module script."
+        );
+      }
       bareMuxConnection = new BareMux.BareMuxConnection(basePath + "bareworker.js");
       try {
         await setWispTransport(currentWisp);
