@@ -5,7 +5,7 @@ const PENGUIN_OFFLINE_DB_VERSION = 2;
 let PENGUIN_ACTIVE_CAPTURE = undefined;
 const PENGUIN_SHELL_FILES = [
   "./", "./index.html", "./penguin.html", "./script.js", "./style.css",
-  "./themes.css", "./NT.html", "./scramjet.all.js", "./scramjet.sync.js",
+  "./themes.css", "./NT.html", "./scramjet.all.js", "./scramjet.sync.js", "./scramjet.wasm.wasm",
   "./bareworker.js", "./sw.js", "./manifest.webmanifest", "./icon.svg",
   "./offline.html", "./offline-manager.js", "./logo.webp"
 ];
