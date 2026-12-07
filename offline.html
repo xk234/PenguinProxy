@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Offline Library · PenguinProxy</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#080d18;color:#eef3ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% 0%,#1b3157 0,transparent 45%),#080d18}
+main{max-width:960px;margin:auto;padding:32px 20px 64px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{font-size:clamp(28px,5vw,42px);margin:0}.sub{color:#9aa9c2;margin:8px 0 28px;line-height:1.5}
+button,a{font:inherit}button,.open{border:1px solid #344665;background:#17243a;color:#eef3ff;border-radius:12px;padding:10px 14px;cursor:pointer;text-decoration:none}
+button:hover,.open:hover{background:#223654}.primary{background:#d8a83f;color:#101827;border-color:#d8a83f;font-weight:700}
+#status{color:#a9bad4;margin:16px 0}.list{display:grid;gap:12px}.item{padding:18px;border:1px solid #263753;background:#101a2b;border-radius:16px;display:flex;align-items:center;justify-content:space-between;gap:18px}
+.info{min-width:0}.name{font-weight:700;font-size:17px;overflow-wrap:anywhere}.url{color:#93a6c5;font-size:13px;overflow-wrap:anywhere;margin-top:5px}.meta{color:#778ba9;font-size:12px;margin-top:8px}.actions{display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0}
+.empty{padding:32px;text-align:center;border:1px dashed #344665;border-radius:16px;color:#98a9c5}
+.note{margin-top:24px;color:#8da0bf;font-size:13px;line-height:1.6}
+@media(max-width:620px){.item{align-items:flex-start;flex-direction:column}.actions{width:100%}.actions>*{flex:1;text-align:center}}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><div><div style="color:#d8a83f;font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px">PenguinProxy</div><h1>Offline Library</h1></div><div class="actions"><a class="open" href="penguin.html">← Back to browser</a><button id="refresh" class="primary">Refresh</button></div></div>
+<p class="sub">Pages captured on this device. Saved resources are kept locally in browser storage and can be reopened without a Wisp connection when their required assets were captured.</p>
+<div id="status" role="status">Loading saved pages…</div><section id="pages" class="list"></section>
+<p class="note">Capture tip: open a page in PenguinProxy, press the cloud-download button, let the page reload and browse the content you want saved, then press the button again to finish. Media streams, login-only content, cross-origin resources blocked by the site, and very large files may not be available offline.</p>
+</main>
+<script src="offline-manager.js"></script>
+</body></html>

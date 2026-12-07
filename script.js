@@ -141,6 +141,27 @@ function isAppUrl(url) {
   return APP_DOMAINS.some((d) => u.includes(d));
 }
 
+async function hasOfflinePage(url) {
+  const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (!worker || typeof MessageChannel === "undefined") return false;
+  try { const parsed = new URL(url); parsed.hash = ""; url = parsed.href; } catch {}
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => resolve(false), 1200);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timeout);
+      resolve(Boolean(event.data && event.data.ok && !event.data.active));
+      channel.port1.close();
+    };
+    try {
+      worker.postMessage({ type: "penguin-offline-has-page", url }, [channel.port2]);
+    } catch {
+      clearTimeout(timeout);
+      resolve(false);
+    }
+  });
+}
+
 function wispForUrl(url) {
   if (isAppUrl(url)) return REEYUKI_WISP;
   return localStorage.getItem("proxServer") || DEFAULT_WISP;
@@ -176,6 +197,11 @@ function probeWispEndpoint(url, timeoutMs = 4000) {
 }
 
 async function ensureWispForUrl(url) {
+  // Saved pages replay from local Cache Storage and must not wait for Wisp.
+  if (await hasOfflinePage(url)) {
+    console.info("[Penguin offline] Replaying saved page without a Wisp connection:", url);
+    return;
+  }
   const preferred = wispForUrl(url);
   // Keep the user's chosen endpoint first, then try every built-in and custom
   // endpoint once. This also allows app-specific Wisps to fall back normally.
@@ -609,7 +635,10 @@ async function initializeBrowser() {
               <span id="zoom-label" style="margin-top: 10px; font-size:11px;color:var(--text-muted);min-width:35px;text-align:center;">100%</span>
               <button id="zoom-in-btn" title="Zoom In"><i class="fa-solid fa-plus"></i></button>
               <button id="darkmode-btn" title="Dark Mode"><i class="fa-solid fa-moon"></i></button>
-              <button id="save-page-btn" title="Save Page"><i class="fa-solid fa-bookmark"></i></button>
+              <button id="save-page-btn" title="Bookmark this page"><i class="fa-solid fa-bookmark"></i></button>
+              <button id="offline-capture-btn" title="Capture this page for offline use"><i class="fa-solid fa-cloud-arrow-down"></i></button>
+              <button id="install-app-btn" title="Install PenguinProxy" style="display:none"><i class="fa-solid fa-download"></i></button>
+              <button id="offline-library-btn" title="Offline pages library"><i class="fa-solid fa-box-archive"></i></button>
               <button id="bookmarks-btn" title="Bookmarks"><i class="fa-solid fa-star"></i></button>
               <button id="history-btn" title="History"><i class="fa-solid fa-clock-rotate-left"></i></button>
               <button id="downloads-btn" title="Downloads"><i class="fa-solid fa-download"></i></button>
@@ -986,6 +1015,67 @@ async function initializeBrowser() {
   };
   document.getElementById("darkmode-btn").onclick = toggleDarkMode;
   document.getElementById("save-page-btn").onclick = savePage;
+  const offlineCaptureButton = document.getElementById("offline-capture-btn");
+  let offlineCaptureActive = false;
+  const sendOfflineMessage = (message) => new Promise((resolve) => {
+    const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!worker || typeof MessageChannel === "undefined") {
+      if (typeof Notify !== "undefined") Notify.error("Offline capture unavailable", "Reload PenguinProxy once so its service worker can take control.");
+      resolve(false);
+      return;
+    }
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => resolve(false), 5000);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(Boolean(event.data && event.data.ok));
+    };
+    try { worker.postMessage(message, [channel.port2]); }
+    catch { clearTimeout(timeout); resolve(false); }
+  });
+  offlineCaptureButton.onclick = async () => {
+    const tab = getActiveTab();
+    if (!tab || !tab.url || tab.url === "NT.html" || tab.url === "about:blank") {
+      if (typeof Notify !== "undefined") Notify.warning("Nothing to capture", "Open a website first.");
+      return;
+    }
+    offlineCaptureButton.disabled = true;
+    try {
+      if (offlineCaptureActive) {
+        await sendOfflineMessage({ type: "penguin-offline-stop" });
+        offlineCaptureActive = false;
+        offlineCaptureButton.classList.remove("active");
+        if (typeof Notify !== "undefined") Notify.success("Capture stopped", "Saved content is in your Offline Library.");
+        return;
+      }
+      const started = await sendOfflineMessage({ type: "penguin-offline-start", url: tab.url, title: tab.title || tab.url });
+      if (!started) throw new Error("The service worker did not acknowledge the capture request.");
+      offlineCaptureActive = true;
+      offlineCaptureButton.classList.add("active");
+      if (typeof Notify !== "undefined") Notify.success("Offline capture started", "Reloading this page to capture its document and resources. Browse normally, then press again to finish.");
+      tab.frame.go(tab.url);
+    } catch (error) {
+      if (typeof Notify !== "undefined") Notify.error("Capture failed", error.message || String(error));
+    } finally { offlineCaptureButton.disabled = false; }
+  };
+  const installButton = document.getElementById("install-app-btn");
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    window.__penguinInstallPrompt = event;
+    installButton.style.display = "";
+  });
+  installButton.onclick = async () => {
+    const promptEvent = window.__penguinInstallPrompt;
+    if (!promptEvent) return;
+    promptEvent.prompt();
+    await promptEvent.userChoice;
+    window.__penguinInstallPrompt = null;
+    installButton.style.display = "none";
+  };
+  document.getElementById("offline-library-btn").onclick = () => {
+    window.open(appBasePath + "offline.html", "_blank", "noopener");
+  };
   document.getElementById("bookmarks-btn").onclick = openBookmarksPanel;
   document.getElementById("history-btn").onclick = openHistoryPanel;
   document.getElementById("downloads-btn").onclick = openDownloadsPanel;
