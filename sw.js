@@ -1,6 +1,8 @@
 const PENGUIN_SHELL_CACHE = "penguin-pwa-shell-v1";
 const PENGUIN_OFFLINE_CACHE = "penguin-offline-pages-v1";
 const PENGUIN_OFFLINE_DB = "penguin-offline-library";
+const PENGUIN_OFFLINE_DB_VERSION = 2;
+let PENGUIN_ACTIVE_CAPTURE = undefined;
 const PENGUIN_SHELL_FILES = [
   "./", "./index.html", "./penguin.html", "./script.js", "./style.css",
   "./themes.css", "./NT.html", "./scramjet.all.js", "./scramjet.sync.js",
@@ -9,9 +11,13 @@ const PENGUIN_SHELL_FILES = [
 ];
 function penguinOfflineDb() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(PENGUIN_OFFLINE_DB, 1);
+    const request = indexedDB.open(PENGUIN_OFFLINE_DB, PENGUIN_OFFLINE_DB_VERSION);
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains("pages")) request.result.createObjectStore("pages", { keyPath: "id" });
+      const db = request.result;
+      const store = db.objectStoreNames.contains("pages")
+        ? request.transaction.objectStore("pages")
+        : db.createObjectStore("pages", { keyPath: "id" });
+      if (!store.indexNames.contains("byUrl")) store.createIndex("byUrl", "url", { unique: false });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -56,10 +62,21 @@ async function penguinOfflineCached(url) {
   } catch { return null; }
 }
 async function penguinOfflineFindPage(url) {
-  try { return (await penguinOfflineAllPages()).find((page) => page.url === penguinOfflineCanonicalUrl(url)) || null; } catch { return null; }
+  try {
+    const db = await penguinOfflineDb();
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction("pages", "readonly").objectStore("pages").index("byUrl").get(penguinOfflineCanonicalUrl(url));
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  } catch { return null; }
 }
 async function penguinOfflineActivePage() {
-  try { return (await penguinOfflineAllPages()).find((page) => page.active) || null; } catch { return null; }
+  if (PENGUIN_ACTIVE_CAPTURE !== undefined) return PENGUIN_ACTIVE_CAPTURE;
+  try {
+    PENGUIN_ACTIVE_CAPTURE = (await penguinOfflineAllPages()).find((page) => page.active) || null;
+    return PENGUIN_ACTIVE_CAPTURE;
+  } catch { PENGUIN_ACTIVE_CAPTURE = null; return null; }
 }
 async function penguinOfflineCapture(url, response) {
   try {
@@ -99,10 +116,12 @@ self.addEventListener("message", (event) => {
         resources: 0, resourceUrls: [], active: true
       };
       await penguinOfflinePutPage(page);
+      PENGUIN_ACTIVE_CAPTURE = page;
       reply({ ok: true, page });
     } else if (data.type === "penguin-offline-stop") {
       const page = await penguinOfflineActivePage();
       if (page) { page.active = false; page.updatedAt = Date.now(); await penguinOfflinePutPage(page); }
+      PENGUIN_ACTIVE_CAPTURE = null;
       reply({ ok: true });
     } else if (data.type === "penguin-offline-list") {
       reply({ ok: true, pages: await penguinOfflineAllPages() });
@@ -111,6 +130,7 @@ self.addEventListener("message", (event) => {
     } else if (data.type === "penguin-offline-delete") {
       const page = await penguinOfflineGetPage(String(data.id || ""));
       if (page) {
+        if (PENGUIN_ACTIVE_CAPTURE && PENGUIN_ACTIVE_CAPTURE.id === page.id) PENGUIN_ACTIVE_CAPTURE = null;
         const cache = await caches.open(PENGUIN_OFFLINE_CACHE);
         await Promise.all((page.resourceUrls || []).map((url) => cache.delete(penguinOfflineKey(url, page.id))));
         const db = await penguinOfflineDb();
