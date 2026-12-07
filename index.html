@@ -1067,9 +1067,21 @@
                 };
               } else {
                 s.textContent = old.textContent;
+                // Inline classic scripts execute synchronously, but inline
+                // module scripts execute asynchronously. Wait for the module
+                // load event so window.BareMux exists before script.js starts.
+                if (s.type === "module") {
+                  s.onload = function () {
+                    resolve();
+                  };
+                  s.onerror = function () {
+                    console.warn("[penguin] inline module script failed");
+                    resolve();
+                  };
+                }
               }
               old.parentNode.replaceChild(s, old);
-              if (!old.src) resolve(); // inline runs synchronously
+              if (!old.src && s.type !== "module") resolve();
             }).then(loadNext);
           }
 
