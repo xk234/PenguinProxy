@@ -537,7 +537,7 @@ async function initializeBrowser() {
               <span id="zoom-label" style="margin-top: 10px; font-size:11px;color:var(--text-muted);min-width:35px;text-align:center;">100%</span>
               <button id="zoom-in-btn" title="Zoom In"><i class="fa-solid fa-plus"></i></button>
               <button id="darkmode-btn" title="Dark Mode"><i class="fa-solid fa-moon"></i></button>
-              <button id="save-page-btn" title="Save Page"><i class="fa-solid fa-bookmark"></i></button>
+              <button id="save-page-btn" title="Bookmark this page"><i class="fa-solid fa-bookmark"></i></button>\n              <button id="offline-capture-btn" title="Capture this page for offline use"><i class="fa-solid fa-cloud-arrow-down"></i></button>\n              <button id="offline-library-btn" title="Offline pages library"><i class="fa-solid fa-box-archive"></i></button>
               <button id="bookmarks-btn" title="Bookmarks"><i class="fa-solid fa-star"></i></button>
               <button id="history-btn" title="History"><i class="fa-solid fa-clock-rotate-left"></i></button>
               <button id="downloads-btn" title="Downloads"><i class="fa-solid fa-download"></i></button>
@@ -914,6 +914,39 @@ async function initializeBrowser() {
   };
   document.getElementById("darkmode-btn").onclick = toggleDarkMode;
   document.getElementById("save-page-btn").onclick = savePage;
+  const offlineCaptureButton = document.getElementById("offline-capture-btn");
+  let offlineCaptureActive = false;
+  const sendOfflineMessage = (message) => {
+    const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!worker) {
+      if (typeof Notify !== "undefined") Notify.error("Offline capture unavailable", "Reload PenguinProxy once so its service worker can take control.");
+      return false;
+    }
+    worker.postMessage(message);
+    return true;
+  };
+  offlineCaptureButton.onclick = () => {
+    const tab = getActiveTab();
+    if (!tab || !tab.url || tab.url === "NT.html" || tab.url === "about:blank") {
+      if (typeof Notify !== "undefined") Notify.warning("Nothing to capture", "Open a website first.");
+      return;
+    }
+    if (offlineCaptureActive) {
+      sendOfflineMessage({ type: "penguin-offline-stop" });
+      offlineCaptureActive = false;
+      offlineCaptureButton.classList.remove("active");
+      if (typeof Notify !== "undefined") Notify.success("Capture stopped", "Saved content is in your Offline Library.");
+      return;
+    }
+    if (!sendOfflineMessage({ type: "penguin-offline-start", url: tab.url, title: tab.title || tab.url })) return;
+    offlineCaptureActive = true;
+    offlineCaptureButton.classList.add("active");
+    if (typeof Notify !== "undefined") Notify.success("Offline capture started", "Reloading this page to capture its document and resources. Browse normally, then press again to finish.");
+    tab.frame.go(tab.url);
+  };
+  document.getElementById("offline-library-btn").onclick = () => {
+    window.open(appBasePath + "offline.html", "_blank", "noopener");
+  };
   document.getElementById("bookmarks-btn").onclick = openBookmarksPanel;
   document.getElementById("history-btn").onclick = openHistoryPanel;
   document.getElementById("downloads-btn").onclick = openDownloadsPanel;
