@@ -381,7 +381,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     scramjet = new ScramjetController({
-      prefix: basePath + "scramjet/",
+      prefix: basePath,
       files: {
         wasm: basePath + "scramjet.wasm.wasm",
         all: basePath + "scramjet.all.js",
@@ -2053,6 +2053,7 @@ function createTab(makeActive = true) {
 
     injectAudioDetector(frame.frame);
     injectSandboxCloak(frame.frame);
+    if (tab.id === activeTabId) setTimeout(() => toggleDevTools(), 250);
 
     try {
       const href = String(
