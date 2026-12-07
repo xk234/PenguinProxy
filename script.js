@@ -1,4 +1,4 @@
-const DEFAULT_WISP = "wss://anura.pro/";
+const DEFAULT_WISP = "wss://wisp.mercurywork.shop/";
 const REEYUKI_WISP = "wss://hurt-agata-liventcord-api-7072e9a6.koyeb.app/";
 const WISP_SERVERS = [
   { name: "Anura's Wisp", url: "wss://anura.pro/" },
@@ -14,20 +14,15 @@ const urlParams = new URLSearchParams(window.location.search);
 const wispParam = urlParams.get("wisp");
 const wispUrl = wispParam || DEFAULT_WISP;
 
-if (!localStorage.getItem("proxServer")) {
+const savedWisp = localStorage.getItem("proxServer");
+if (!savedWisp || (savedWisp === "wss://anura.pro/" && !wispParam)) {
+  // Anura is unreachable on some school networks; migrate its old default
+  // to the Mercury endpoint while preserving explicit custom Wisp choices.
   localStorage.setItem("proxServer", wispUrl);
 } else if (wispParam) {
   localStorage.setItem("proxServer", wispUrl);
 }
 
-if (typeof BareMux === "undefined") {
-  BareMux = {
-    BareMuxConnection: class {
-      constructor() {}
-      setTransport() {}
-    },
-  };
-}
 
 const URL_SHUFFLE_ENABLED_KEY = "scramjet_url_shuffling";
 const URL_SHUFFLE_ALPHABET_KEY = "scramjet_url_shuffle_alphabet";
@@ -460,6 +455,14 @@ document.addEventListener("DOMContentLoaded", async function () {
       }
       reg.update();
 
+      if (
+        typeof BareMux === "undefined" ||
+        typeof BareMux.BareMuxConnection !== "function"
+      ) {
+        throw new Error(
+          "BareMux did not finish loading before PenguinProxy startup. Reload the page and check the BareMux module script."
+        );
+      }
       bareMuxConnection = new BareMux.BareMuxConnection(basePath + "bareworker.js");
       try {
         await setWispTransport(currentWisp);
