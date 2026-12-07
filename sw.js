@@ -126,7 +126,8 @@ self.addEventListener("message", (event) => {
     } else if (data.type === "penguin-offline-list") {
       reply({ ok: true, pages: await penguinOfflineAllPages() });
     } else if (data.type === "penguin-offline-has-page") {
-      reply({ ok: !!(await penguinOfflineFindPage(String(data.url || ""))) });
+      const page = await penguinOfflineFindPage(String(data.url || ""));
+      reply({ ok: !!page, active: !!(page && page.active) });
     } else if (data.type === "penguin-offline-delete") {
       const page = await penguinOfflineGetPage(String(data.id || ""));
       if (page) {
