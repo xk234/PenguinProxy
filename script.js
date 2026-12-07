@@ -740,7 +740,7 @@ async function initializeBrowser() {
       );
     } catch (e) {}
   };
-  homeIframe.src = new URL("/NT.html", window.location.origin).href;
+  homeIframe.src = new URL("/NT", window.location.origin).href;
   homeIframe.setAttribute("loading", "eager");
   homeView.appendChild(homeIframe);
   const gamesView = document.createElement("div");
@@ -2168,7 +2168,7 @@ function createTab(makeActive = true) {
   };
 
   // Keep the internal tab sentinel as NT.html, but resolve the document from the site root.
-  frame.frame.src = new URL("/NT.html", window.location.origin).href;
+  frame.frame.src = new URL("/NT", window.location.origin).href;
 
   frame.addEventListener("urlchange", (e) => {
     if (e.url.startsWith("blob:")) {
