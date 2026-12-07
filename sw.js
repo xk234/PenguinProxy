@@ -1,11 +1,11 @@
-const PENGUIN_SHELL_CACHE = "penguin-pwa-shell-v3";
+const PENGUIN_SHELL_CACHE = "penguin-pwa-shell-v4";
 const PENGUIN_OFFLINE_CACHE = "penguin-offline-pages-v1";
 const PENGUIN_OFFLINE_DB = "penguin-offline-library";
 const PENGUIN_OFFLINE_DB_VERSION = 2;
 let PENGUIN_ACTIVE_CAPTURE = undefined;
 const PENGUIN_SHELL_FILES = [
   "./", "./index.html", "./penguin.html", "./script.js", "./style.css",
-  "./themes.css", "./NT.html", "./scramjet.all.js", "./scramjet.sync.js", "./scramjet.wasm.wasm",
+  "./themes.css", "./NT", "./scramjet.all.js", "./scramjet.sync.js", "./scramjet.wasm.wasm",
   "./bareworker.js", "./sw.js", "./manifest.webmanifest", "./icon.svg",
   "./offline.html", "./offline-manager.js", "./logo.webp"
 ];
@@ -227,11 +227,16 @@ self.addEventListener("fetch", (event) => {
           if (cached) return cached;
         } catch {}
       }
-      // Penguin's New Tab is a same-origin app document. Serve it directly
-      // before Scramjet initialization/routing so it can never be mistaken for
-      // a proxied destination or depend on BareMux being ready.
+      // Cloudflare Pages canonicalizes *.html documents to extensionless URLs.
+      // Redirect the legacy path explicitly instead of returning Pages' redirected
+      // response from respondWith(), which can fail as ERR_FAILED in Chrome.
       const requestUrl = new URL(event.request.url);
-      const newTabPath = new URL("NT.html", self.registration.scope).pathname;
+      const legacyNewTabPath = new URL("NT.html", self.registration.scope).pathname;
+      const newTabPath = new URL("NT", self.registration.scope).pathname;
+      if (event.request.method === "GET" && requestUrl.origin === self.location.origin && requestUrl.pathname === legacyNewTabPath) {
+        return Response.redirect(new URL("NT", self.registration.scope).href, 308);
+      }
+      // Serve the canonical New Tab document directly, without Scramjet/BareMux.
       if (event.request.method === "GET" && requestUrl.origin === self.location.origin && requestUrl.pathname === newTabPath) {
         try {
           const shell = await caches.open(PENGUIN_SHELL_CACHE);
