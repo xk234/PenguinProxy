@@ -149,6 +149,7 @@ function wispForUrl(url) {
 async function hasOfflinePage(url) {
   const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
   if (!worker || typeof MessageChannel === "undefined") return false;
+  try { const parsed = new URL(url); parsed.hash = ""; url = parsed.href; } catch {}
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     const timeout = setTimeout(() => resolve(false), 1200);
