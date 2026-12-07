@@ -1,4 +1,4 @@
-const PENGUIN_SHELL_CACHE = "penguin-pwa-shell-v2";
+const PENGUIN_SHELL_CACHE = "penguin-pwa-shell-v3";
 const PENGUIN_OFFLINE_CACHE = "penguin-offline-pages-v1";
 const PENGUIN_OFFLINE_DB = "penguin-offline-library";
 const PENGUIN_OFFLINE_DB_VERSION = 2;
@@ -252,7 +252,15 @@ self.addEventListener("fetch", (event) => {
       }
 
       try {
-        return await fetch(event.request);
+        // Keep the built-in New Tab document out of Scramjet routing. It is a
+        // same-origin app page, not a remote page to proxy.
+        const requestUrl = new URL(event.request.url);
+        if (requestUrl.origin === self.location.origin && requestUrl.pathname === new URL("NT.html", self.registration.scope).pathname) {
+          const shell = await caches.open(PENGUIN_SHELL_CACHE);
+          const cachedNewTab = await shell.match(event.request, { ignoreSearch: true });
+          if (cachedNewTab) return cachedNewTab;
+        }
+        return await fetch(event.request, { redirect: "follow" });
       } catch (error) {
         console.error("[Scramjet SW] Direct request failed:", error);
         return new Response("Network request failed: " + (error?.message || error), {
