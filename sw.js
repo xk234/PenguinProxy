@@ -15,7 +15,7 @@ importScripts(
 );
 
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
-const scramjet = new ScramjetServiceWorker({ prefix: basePath + "sjx/" });
+const scramjet = new ScramjetServiceWorker({ prefix: basePath + "scramjet/" });
 
 // Scramjet's built-in loadConfig message handler updates this.config, but
 // does not rebuild its module-level codec functions. If the worker loaded an
@@ -68,20 +68,6 @@ self.addEventListener("activate", (e) =>
 self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
-      // Keep old saved /scramjet/ links working during the route migration.
-      // Redirect them to the canonical /sjx/ prefix before Scramjet routing.
-      try {
-        const requestUrl = new URL(event.request.url);
-        const legacyPrefix = basePath + "scramjet/";
-        if (requestUrl.pathname.startsWith(legacyPrefix)) {
-          requestUrl.pathname =
-            basePath + "sjx/" + requestUrl.pathname.slice(legacyPrefix.length);
-          return Response.redirect(requestUrl.href, 308);
-        }
-      } catch (error) {
-        console.warn("[Scramjet SW] Legacy route redirect failed:", error);
-      }
-
       try {
         await scramjet.loadConfig();
       } catch (error) {
