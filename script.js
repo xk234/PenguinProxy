@@ -3046,7 +3046,15 @@ function installPenguinEruda(doc, openPanel = false) {
   try {
     if (!doc || !doc.defaultView) return false;
     const win = doc.defaultView;
-    if (win.__penguinErudaReady || win.__penguinErudaLoading) return true;
+    if (openPanel) win.__penguinErudaOpenOnReady = true;
+    if (win.__penguinErudaReady) {
+      if (openPanel && win.eruda) {
+        try { win.eruda.show(); win.__penguinErudaOpenOnReady = false; }
+        catch (error) { console.warn("[Penguin Eruda] Could not open:", error); }
+      }
+      return true;
+    }
+    if (win.__penguinErudaLoading) return true;
     win.__penguinErudaLoading = true;
 
     const installMonacoInConsole = () => {
@@ -3680,7 +3688,6 @@ function installPenguinEruda(doc, openPanel = false) {
     return false;
   }
 }
-
 
 function openPopoutPage() {
   const tab = getActiveTab();
