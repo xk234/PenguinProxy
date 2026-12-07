@@ -41,7 +41,11 @@ async function penguinOfflineGetPage(id) {
     request.onerror = () => reject(request.error);
   });
 }
+function penguinOfflineCanonicalUrl(url) {
+  try { const parsed = new URL(url); parsed.hash = ""; return parsed.href; } catch { return String(url || ""); }
+}
 function penguinOfflineKey(url, pageId) {
+  url = penguinOfflineCanonicalUrl(url);
   return new Request(new URL("__penguin_offline_resource__?page=" + encodeURIComponent(pageId) + "&url=" + encodeURIComponent(url), self.registration.scope));
 }
 async function penguinOfflineCached(url) {
@@ -52,13 +56,14 @@ async function penguinOfflineCached(url) {
   } catch { return null; }
 }
 async function penguinOfflineFindPage(url) {
-  try { return (await penguinOfflineAllPages()).find((page) => page.url === url) || null; } catch { return null; }
+  try { return (await penguinOfflineAllPages()).find((page) => page.url === penguinOfflineCanonicalUrl(url)) || null; } catch { return null; }
 }
 async function penguinOfflineActivePage() {
   try { return (await penguinOfflineAllPages()).find((page) => page.active) || null; } catch { return null; }
 }
 async function penguinOfflineCapture(url, response) {
   try {
+    url = penguinOfflineCanonicalUrl(url);
     const page = await penguinOfflineActivePage();
     if (!page || response.status !== 200 || response.type === "opaque") return;
     const type = response.headers.get("content-type") || "";
@@ -88,7 +93,7 @@ self.addEventListener("message", (event) => {
       }
       const page = {
         id: "page-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-        url: String(data.url || ""),
+        url: penguinOfflineCanonicalUrl(data.url),
         title: String(data.title || data.url || "Saved page"),
         createdAt: Date.now(), updatedAt: Date.now(),
         resources: 0, resourceUrls: [], active: true
