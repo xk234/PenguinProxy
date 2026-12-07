@@ -2045,6 +2045,13 @@ function createTab(makeActive = true) {
   });
 
   frame.frame.addEventListener("load", () => {
+    // Preload the same customized Eruda used by Pop Out, but keep its panel hidden.
+    // The floating Eruda entry and the DevTools toolbar button are explicit open controls.
+    try {
+      if (tab.url && tab.url !== "NT.html") installPenguinEruda(frame.frame.contentDocument);
+    } catch (error) {
+      console.debug("[Penguin Eruda] Regular-tab setup deferred:", error);
+    }
     tab.loading = false;
     if (tab.skipTimeout) clearTimeout(tab.skipTimeout);
     if (tab.navigationTimeout) clearTimeout(tab.navigationTimeout);
@@ -2937,78 +2944,10 @@ function setWisp(url) {
 
 function toggleDevTools(targetWindow = null) {
   const win = targetWindow || getActiveTab()?.frame.frame.contentWindow;
-  if (!win) return;
-  if (win.eruda) {
-    try {
-      if (!win.__penguinErudaInitialized) {
-        win.eruda.init({ useShadowDom: true, autoScale: true });
-        win.__penguinErudaInitialized = true;
-      }
-      win.eruda.show();
-    } catch (error) {
-      console.warn("[Penguin] Eruda could not open:", error);
-    }
-    return;
-  }
-  if (win.__penguinErudaLoading) return;
-  win.__penguinErudaLoading = true;
-  const loadSource = () => {
-    if (!window.__penguinErudaBundlePromise) {
-      window.__penguinErudaBundlePromise = window.fetch("https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js", {
-        mode: "cors", credentials: "omit", cache: "force-cache"
-      }).then((response) => {
-        if (!response.ok) throw new Error("Eruda CDN returned HTTP " + response.status);
-        return response.text();
-      }).then((source) => {
-        if (!source || source.length < 10000) throw new Error("Eruda bundle response was empty or incomplete");
-        return source;
-      }).catch((error) => {
-        window.__penguinErudaBundlePromise = null;
-        throw error;
-      });
-    }
-    return window.__penguinErudaBundlePromise;
-  };
-  loadSource().then((source) => {
-    const bundleUrl = window.URL.createObjectURL(new window.Blob([source], { type: "text/javascript" }));
-    const doc = win.document;
-    const script = doc.createElement("script");
-    script.async = true;
-    script.src = bundleUrl;
-    script.onload = () => {
-      win.__penguinErudaLoading = false;
-      const initialize = () => {
-        try {
-          if (!doc.body || !win.eruda) return;
-          if (!win.__penguinErudaInitialized) {
-            win.eruda.init({ useShadowDom: true, autoScale: true });
-            win.__penguinErudaInitialized = true;
-          }
-          win.eruda.show();
-        } catch (error) {
-          console.warn("[Penguin] Eruda could not initialize:", error);
-        }
-      };
-      if (doc.body) initialize();
-      else doc.addEventListener("DOMContentLoaded", initialize, { once: true });
-      window.setTimeout(() => window.URL.revokeObjectURL(bundleUrl), 1000);
-    };
-    script.onerror = () => {
-      win.__penguinErudaLoading = false;
-      window.URL.revokeObjectURL(bundleUrl);
-      console.warn("[Penguin] Eruda script could not execute in the active page.");
-    };
-    const parent = doc.head || doc.documentElement;
-    if (!parent) {
-      win.__penguinErudaLoading = false;
-      window.URL.revokeObjectURL(bundleUrl);
-      throw new Error("The active page has no script insertion point.");
-    }
-    parent.appendChild(script);
-  }).catch((error) => {
-    win.__penguinErudaLoading = false;
-    console.warn("[Penguin] Eruda could not be loaded:", error);
-  });
+  if (!win || !win.document) return;
+  // Explicit toolbar click: use the same hidden-initialized, fully customized
+  // Eruda instance as Pop Out, then reveal its panel only for this user action.
+  installPenguinEruda(win.document, true);
 }
 
 async function checkHashParameters() {
@@ -3103,6 +3042,653 @@ function applyTranslationToTab() {
  * Open the active Scramjet frame in an about:blank shell.
  * The outer tab owns the shell; its inner iframe retains the Scramjet URL.
  */
+function installPenguinEruda(doc, openPanel = false) {
+  try {
+    if (!doc || !doc.defaultView) return false;
+    const win = doc.defaultView;
+    if (openPanel) win.__penguinErudaOpenOnReady = true;
+    if (win.__penguinErudaReady) {
+      if (openPanel && win.eruda) {
+        try { win.eruda.show(); win.__penguinErudaOpenOnReady = false; }
+        catch (error) { console.warn("[Penguin Eruda] Could not open:", error); }
+      }
+      return true;
+    }
+    if (win.__penguinErudaLoading) return true;
+    win.__penguinErudaLoading = true;
+
+    const installMonacoInConsole = () => {
+      if (!win.eruda || win.__penguinMonacoConsoleInstalled) return false;
+      const consoleTool = win.eruda.get && win.eruda.get("console");
+      // Eruda's Console owns the original textarea and Execute/Cancel buttons.
+      // Keep those controls intact and mirror Monaco's text into that textarea,
+      // so Eruda's own Execute handler continues to run the code as usual.
+      const input = consoleTool && consoleTool._$input && consoleTool._$input.get(0);
+      const inputContainer = consoleTool && consoleTool._$inputContainer &&
+        consoleTool._$inputContainer.get(0);
+      if (!input || !inputContainer || !input.parentNode) return false;
+
+      win.__penguinMonacoConsoleInstalled = true;
+      const host = doc.createElement("div");
+      host.dataset.penguinMonacoConsole = "true";
+      host.style.cssText = "display:none;width:100%;height:180px;min-height:120px;overflow:hidden;box-sizing:border-box;";
+      input.parentNode.insertBefore(host, input);
+      // Preserve Eruda's textarea as the collapsed Execute-area trigger and
+      // as the value source consumed by its original Execute/Cancel handlers.
+      const originalInputStyle = input.getAttribute("style");
+      const syncVisibility = () => {
+        const expanded = inputContainer.classList.contains("active");
+        host.style.display = expanded ? "block" : "none";
+        if (expanded) {
+          input.style.opacity = "0";
+          input.style.pointerEvents = "none";
+        } else if (originalInputStyle == null) {
+          input.removeAttribute("style");
+        } else {
+          input.setAttribute("style", originalInputStyle);
+        }
+        if (expanded && editor) win.requestAnimationFrame(() => editor.layout());
+      };
+      const observer = new win.MutationObserver(syncVisibility);
+      observer.observe(inputContainer, { attributes: true, attributeFilter: ["class"] });
+
+      let editor = null;
+      const base = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/";
+      const startEditor = () => {
+        try {
+          if (!win.require || !win.require.config) {
+            throw new Error("Monaco AMD loader is unavailable");
+          }
+          win.MonacoEnvironment = {
+            getWorkerUrl: function () {
+              const workerCode =
+                "self.MonacoEnvironment = {baseUrl: '" + base +
+                "'}; importScripts('" + base + "vs/base/worker/workerMain.js');";
+              return "data:text/javascript;charset=utf-8," + encodeURIComponent(workerCode);
+            }
+          };
+          win.require.config({ paths: { vs: base + "vs" } });
+          win.require(["vs/editor/editor.main"], () => {
+            if (!host.isConnected) return;
+            editor = win.monaco.editor.create(host, {
+              value: input.value || "",
+              language: "javascript",
+              theme: "vs-dark",
+              automaticLayout: true,
+              minimap: { enabled: false },
+              fontSize: 13,
+              scrollBeyondLastLine: false,
+              wordWrap: "on",
+              lineNumbers: "on",
+              tabSize: 2
+            });
+            editor.onDidChangeModelContent(() => {
+              input.value = editor.getValue();
+              input.dispatchEvent(new win.Event("input", { bubbles: true }));
+            });
+            host.addEventListener("pointerdown", () => {
+              // Eruda expands its native Execute area on textarea focus.
+              input.focus();
+              editor.focus();
+            });
+            const execute = inputContainer.querySelector(".execute");
+            if (execute) {
+              editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, () => {
+                execute.click();
+              });
+            }
+            syncVisibility();
+          }, error => {
+            console.warn("[Penguin] Monaco editor failed to initialize:", error);
+            host.textContent = "Monaco failed to load. Eruda's original editor is still available.";
+            host.style.color = "#fca5a5";
+          });
+        } catch (error) {
+          console.warn("[Penguin] Monaco editor setup failed:", error);
+          host.textContent = "Monaco unavailable: " + (error.message || error);
+          host.style.color = "#fca5a5";
+        }
+      };
+
+      if (win.monaco && win.monaco.editor) {
+        startEditor();
+      } else if (win.require && win.require.config) {
+        startEditor();
+      } else {
+        let loader = doc.querySelector("script[data-penguin-monaco-loader]");
+        if (loader) {
+          loader.addEventListener("load", startEditor, { once: true });
+        } else {
+          loader = doc.createElement("script");
+          loader.dataset.penguinMonacoLoader = "true";
+          loader.src = base + "vs/loader.js";
+          loader.async = true;
+          loader.onload = startEditor;
+          loader.onerror = () => {
+            host.textContent = "Could not load Monaco. Eruda's original editor remains available.";
+            host.style.color = "#fca5a5";
+          };
+          (doc.head || doc.documentElement).appendChild(loader);
+        }
+      }
+      return true;
+    };
+
+    const installMonacoInSources = () => {
+      if (!win.eruda || win.__penguinMonacoSourcesInstalled) return false;
+      const sources = win.eruda.get && win.eruda.get("sources");
+      const resources = win.eruda.get && win.eruda.get("resources");
+      if (!sources || typeof sources._renderHtml !== "function") return false;
+
+      win.__penguinMonacoSourcesInstalled = true;
+      const base = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/";
+      const loadMonaco = (ready, failed) => {
+        if (win.monaco && win.monaco.editor) {
+          ready();
+          return;
+        }
+        if (win.__penguinMonacoSourcesCallbacks) {
+          win.__penguinMonacoSourcesCallbacks.push({ ready, failed });
+          return;
+        }
+        win.__penguinMonacoSourcesCallbacks = [{ ready, failed }];
+        const finish = (error) => {
+          const callbacks = win.__penguinMonacoSourcesCallbacks || [];
+          win.__penguinMonacoSourcesCallbacks = null;
+          callbacks.forEach((callback) => {
+            try {
+              if (error) callback.failed(error);
+              else callback.ready();
+            } catch (callbackError) {
+              console.warn("[Penguin Sources] Monaco callback failed:", callbackError);
+            }
+          });
+        };
+        const start = () => {
+          try {
+            if (!win.require || !win.require.config) throw new Error("Monaco AMD loader is unavailable");
+            win.MonacoEnvironment = {
+              getWorkerUrl: function () {
+                const workerCode = "self.MonacoEnvironment = {baseUrl: '" + base +
+                  "'}; importScripts('" + base + "vs/base/worker/workerMain.js');";
+                return "data:text/javascript;charset=utf-8," + encodeURIComponent(workerCode);
+              }
+            };
+            win.require.config({ paths: { vs: base + "vs" } });
+            win.require(["vs/editor/editor.main"], () => finish(), finish);
+          } catch (error) {
+            finish(error);
+          }
+        };
+        if (win.require && win.require.config) {
+          start();
+          return;
+        }
+        let loader = doc.querySelector("script[data-penguin-monaco-loader]");
+        if (loader) {
+          if (loader.dataset.loaded === "true" && win.require) start();
+          else {
+            loader.addEventListener("load", () => {
+              loader.dataset.loaded = "true";
+              start();
+            }, { once: true });
+            loader.addEventListener("error", () => finish(new Error("Could not load Monaco's AMD loader")), { once: true });
+          }
+          return;
+        }
+        loader = doc.createElement("script");
+        loader.dataset.penguinMonacoLoader = "true";
+        loader.src = base + "vs/loader.js";
+        loader.async = true;
+        loader.onload = () => {
+          loader.dataset.loaded = "true";
+          start();
+        };
+        loader.onerror = () => finish(new Error("Could not download Monaco's AMD loader"));
+        (doc.head || doc.documentElement).appendChild(loader);
+      };
+
+      // Remove only clearly identified Blocksi overlay nodes. Never scan arbitrary
+      // page text, script source, or generic attributes: Google and other sites
+      // legitimately contain words like "administrator" and "chrome-extension".
+      // Running a broad text filter against the live DOM can delete site code and
+      // leave otherwise healthy pages blank.
+      const cleanBlockedMarkup = (root) => {
+        if (!root) return 0;
+        const elements = [];
+        if (root.nodeType === 1) elements.push(root);
+        if (root.querySelectorAll) elements.push(...root.querySelectorAll("*"));
+        let removed = 0;
+        for (const element of elements) {
+          if (!element.isConnected && root === doc) continue;
+          const tag = String(element.localName || element.tagName || "").toLowerCase();
+          if (["script", "style", "link", "meta", "html", "head", "body"].includes(tag)) continue;
+          const id = String(element.id || "").toLowerCase();
+          const classValue = typeof element.className === "string"
+            ? element.className.toLowerCase()
+            : String(element.getAttribute && element.getAttribute("class") || "").toLowerCase();
+          const marker = id + " " + classValue;
+          const isKnownBlocksiOverlay =
+            id === "__blocksi_iframe_blocked__" ||
+            ((id.includes("blocksi") || classValue.includes("blocksi")) &&
+              /(?:blocked|overlay)/.test(marker));
+          if (isKnownBlocksiOverlay) {
+            element.remove();
+            removed++;
+          }
+        }
+        return removed;
+      };
+      cleanBlockedMarkup(doc);
+      if (!win.__penguinBlocksiMarkupObserver && doc.documentElement) {
+        const blocksiObserver = new win.MutationObserver((records) => {
+          if (win.__penguinBlocksiCleanupRunning) return;
+          win.__penguinBlocksiCleanupRunning = true;
+          try {
+            // Scan only changed/inserted subtrees instead of rescanning the
+            // entire page on every mutation (important on dynamic sites).
+            const candidates = new Set();
+            records.forEach((record) => {
+              if (record.type === "childList") {
+                record.addedNodes.forEach((node) => {
+                  if (node.nodeType === 1) candidates.add(node);
+                });
+              } else {
+                const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+                if (target) candidates.add(target);
+              }
+            });
+            candidates.forEach((node) => cleanBlockedMarkup(node));
+          } finally {
+            win.__penguinBlocksiCleanupRunning = false;
+          }
+        });
+        blocksiObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+        win.__penguinBlocksiMarkupObserver = blocksiObserver;
+      }
+
+      const originalRenderDef = sources._renderDef;
+      sources._renderDef = function () {
+        if (this._data || this._isGettingHtml) return;
+        // Eruda's default implementation refetches location.href and can fail
+        // through a proxied origin. Use a live DOM snapshot instead.
+        const doctype = doc.doctype
+          ? "<!DOCTYPE " + doc.doctype.name +
+            (doc.doctype.publicId ? ' PUBLIC "' + doc.doctype.publicId + '"' : "") +
+            (doc.doctype.systemId ? ' "' + doc.doctype.systemId + '"' : "") + ">"
+          : "";
+        const snapshot = doc.documentElement ? doc.documentElement.cloneNode(true) : null;
+        if (snapshot) cleanBlockedMarkup(snapshot);
+        this._html = doctype + (snapshot ? snapshot.outerHTML : "");
+        this._data = { type: "html", val: this._html, url: win.location.href, liveSnapshot: true };
+        this._render();
+      };
+
+      sources._renderCode = function () {
+        const data = this._data || {};
+        if (this.__penguinSourceEditor) {
+          try { this.__penguinSourceEditor.dispose(); } catch {}
+          this.__penguinSourceEditor = null;
+        }
+        this._renderHtml(
+          '<div class="penguin-source-editor" style="height:100%;min-height:260px;display:flex;flex-direction:column;overflow:hidden;position:relative">' +
+            '<div class="penguin-source-toolbar" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 9px;border-bottom:1px solid var(--border,#444);font:12px system-ui">' +
+              '<span class="penguin-source-label" style="flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>' +
+              '<button type="button" data-action="apply" style="padding:5px 9px">Apply</button>' +
+              '<button type="button" data-action="reset" style="padding:5px 9px">Reset</button>' +
+              '<span class="penguin-source-status" role="status" style="width:100%;opacity:.75"></span>' +
+            '</div>' +
+            '<div class="penguin-source-monaco" style="flex:1;min-height:220px;height:calc(100% - 62px);width:100%;overflow:hidden;position:relative;cursor:text;pointer-events:auto"></div>' +
+          '</div>',
+          false
+        );
+        const root = this._$el && this._$el.get ? this._$el.get(0) : null;
+        const host = root && root.querySelector(".penguin-source-monaco");
+        const shadowRoot = root && root.getRootNode && root.getRootNode();
+        if (shadowRoot && shadowRoot.nodeType === 11 && !shadowRoot.querySelector('link[data-penguin-monaco-css]')) {
+          const css = doc.createElement("link");
+          css.rel = "stylesheet";
+          css.href = base + "vs/editor/editor.main.css";
+          css.dataset.penguinMonacoCss = "true";
+          shadowRoot.appendChild(css);
+          const codicons = doc.createElement("link");
+          codicons.rel = "stylesheet";
+          codicons.href = base + "vs/base/browser/ui/codicons/codicon/codicon.css";
+          codicons.dataset.penguinMonacoCss = "true";
+          shadowRoot.appendChild(codicons);
+          const shadowStyle = doc.createElement("style");
+          shadowStyle.dataset.penguinMonacoCss = "true";
+          shadowStyle.textContent = '.penguin-source-monaco,.penguin-source-monaco *{cursor:text!important;pointer-events:auto!important;user-select:text!important;-webkit-user-select:text!important}.penguin-source-monaco .monaco-editor,.penguin-source-monaco .monaco-editor *{box-sizing:content-box}.penguin-source-monaco .inputarea{cursor:text!important;opacity:0!important}.penguin-source-monaco .cursor{visibility:visible!important;opacity:1!important}.penguin-source-monaco .view-lines{cursor:text!important}.penguin-source-monaco .monaco-scrollable-element{overflow:hidden!important}';
+          shadowRoot.appendChild(shadowStyle);
+        }
+        const label = root && root.querySelector(".penguin-source-label");
+        const status = root && root.querySelector(".penguin-source-status");
+        const applyButton = root && root.querySelector('[data-action="apply"]');
+        const resetButton = root && root.querySelector('[data-action="reset"]');
+        if (!host) return;
+        const sourceUrl = data.url || win.location.href;
+        const type = data.type || "raw";
+        const language = type === "js" ? "javascript" : type === "css" ? "css" : type === "html" ? "html" : "plaintext";
+        if (label) label.textContent = sourceUrl + (data.liveSnapshot ? "  •  live DOM snapshot" : "");
+        if (status) status.textContent = "Loading Monaco…";
+        let editor = null;
+        let disposed = false;
+        const originalValue = String(data.val == null ? "" : data.val);
+        const setStatus = (message) => { if (status && status.isConnected) status.textContent = message; };
+        const apply = () => {
+          if (!editor) return;
+          const value = editor.getValue();
+          try {
+            if (type === "css") {
+              let style = Array.from(doc.querySelectorAll("style[data-penguin-source-override]"))
+                .find((node) => node.dataset.penguinSourceOverride === sourceUrl);
+              if (!style) {
+                style = doc.createElement("style");
+                style.dataset.penguinSourceOverride = sourceUrl;
+                (doc.head || doc.documentElement).appendChild(style);
+              }
+              style.textContent = value;
+              setStatus("CSS applied to the live page. Original stylesheet remains loaded; this override is layered after it.");
+            } else if (type === "js") {
+              const script = doc.createElement("script");
+              script.dataset.penguinSourceEdit = "true";
+              script.textContent = value + "\n//# sourceURL=" + sourceUrl.replace(/[\r\n]/g, "");
+              (doc.head || doc.documentElement).appendChild(script);
+              script.remove();
+              setStatus("JavaScript executed again in the page. This does not replace the original downloaded script or persist after reload.");
+            } else if (type === "html") {
+              if (!win.confirm("Apply the edited HTML to the page body? The current head, loaded scripts, and Eruda panel will be preserved, but body event handlers and runtime state may be affected.")) return;
+              const parsed = new win.DOMParser().parseFromString(value, "text/html");
+              if (!parsed.body) throw new Error("The edited HTML could not be parsed.");
+              cleanBlockedMarkup(parsed);
+              const liveBody = doc.body;
+              if (!liveBody) throw new Error("The current page has no body element.");
+
+              // Patch the existing DOM in place instead of replacing body
+              // children. Reusing nodes preserves event listeners, framework
+              // references, focus, form state, and browser-managed resources.
+              const isProtectedNode = (node) => {
+                if (!node || node.nodeType !== 1) return false;
+                const identity = ((node.id || "") + " " +
+                  (typeof node.className === "string" ? node.className : "")).toLowerCase();
+                return !!node.shadowRoot || identity.includes("eruda") ||
+                  node.hasAttribute("data-eruda") || node.localName === "script";
+              };
+              const sameNodeKind = (live, target) => {
+                if (!live || !target || live.nodeType !== target.nodeType) return false;
+                if (live.nodeType === 1) {
+                  return live.namespaceURI === target.namespaceURI &&
+                    live.localName === target.localName;
+                }
+                return live.nodeType === 3 || live.nodeType === 8;
+              };
+              const syncElementAttributes = (live, target) => {
+                Array.from(live.attributes).forEach((attr) => {
+                  if (!target.hasAttributeNS(attr.namespaceURI, attr.localName)) {
+                    live.removeAttributeNS(attr.namespaceURI, attr.localName);
+                  }
+                });
+                Array.from(target.attributes).forEach((attr) => {
+                  if (live.getAttributeNS(attr.namespaceURI, attr.localName) !== attr.value) {
+                    live.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+                  }
+                });
+              };
+              const patchNode = (live, target) => {
+                if (!sameNodeKind(live, target)) return false;
+                if (live.nodeType === 3 || live.nodeType === 8) {
+                  if (live.nodeValue !== target.nodeValue) live.nodeValue = target.nodeValue;
+                  return true;
+                }
+                if (isProtectedNode(live) || isProtectedNode(target)) return true;
+                syncElementAttributes(live, target);
+                // Keep live input/textarea/select properties. Updating their
+                // attributes alone must not erase what the user has typed.
+                if (["input", "textarea", "select"].includes(live.localName)) return true;
+                const targetChildren = Array.from(target.childNodes).filter((node) =>
+                  !(node.nodeType === 1 && node.localName === "script")
+                );
+                const liveChildren = Array.from(live.childNodes);
+                let cursor = 0;
+                for (const targetChild of targetChildren) {
+                  while (cursor < liveChildren.length && isProtectedNode(liveChildren[cursor])) cursor++;
+                  const current = liveChildren[cursor] || null;
+                  if (current && sameNodeKind(current, targetChild)) {
+                    patchNode(current, targetChild);
+                    cursor++;
+                  } else {
+                    const inserted = doc.importNode(targetChild, true);
+                    live.insertBefore(inserted, current);
+                  }
+                }
+                // Remove stale ordinary nodes, but leave existing scripts and
+                // debugger-owned nodes connected and untouched.
+                while (cursor < liveChildren.length) {
+                  const stale = liveChildren[cursor++];
+                  if (stale.parentNode === live && !isProtectedNode(stale)) stale.remove();
+                }
+                return true;
+              };
+              patchNode(liveBody, parsed.body);
+              cleanBlockedMarkup(doc);
+              if (parsed.title) doc.title = parsed.title;
+              setStatus("HTML applied in place. Existing nodes, event listeners, form state, loaded scripts, and Eruda UI were preserved where possible. New scripts are not executed.");
+            } else {
+              setStatus("This source type is editable, but has no live Apply operation.");
+            }
+          } catch (error) {
+            setStatus("Apply failed: " + (error && error.message ? error.message : error));
+            console.warn("[Penguin Sources] Apply failed:", error);
+          }
+        };
+        if (applyButton) applyButton.addEventListener("click", apply);
+        if (resetButton) resetButton.addEventListener("click", () => {
+          if (editor) editor.setValue(originalValue);
+          setStatus("Restored the source as originally loaded into this editor.");
+        });
+        loadMonaco(() => {
+          if (disposed || !host.isConnected) return;
+          try {
+            const bounds = host.getBoundingClientRect();
+            if (!bounds.height) host.style.height = "320px";
+            editor = win.monaco.editor.create(host, {
+              value: originalValue,
+              language,
+              theme: "vs-dark",
+              automaticLayout: true,
+              minimap: { enabled: false },
+              fontSize: 13,
+              scrollBeyondLastLine: false,
+              wordWrap: "on",
+              lineNumbers: "on",
+              tabSize: 2,
+              readOnly: false,
+              domReadOnly: false,
+              cursorBlinking: "blink",
+              cursorStyle: "line",
+              renderLineHighlight: "all",
+              mouseWheelZoom: true,
+              contextmenu: true
+            });
+            this.__penguinSourceEditor = editor;
+            win.requestAnimationFrame(() => {
+              try { editor.layout(); editor.focus(); } catch {}
+            });
+            editor.onDidChangeModelContent(() => setStatus("Unsaved edits"));
+            host.addEventListener("pointerdown", () => {
+              try { editor.focus(); } catch {}
+            });
+            // This custom Monaco renderer reads data.val directly, bypassing
+            // Eruda's built-in beautify/raw preview truncation path entirely.
+            setStatus(originalValue.length.toLocaleString() + " characters • full source • no preview truncation • editable");
+            editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, apply);
+          } catch (error) {
+            setStatus("Monaco editor creation failed: " + (error.message || error));
+            console.warn("[Penguin Sources] Editor creation failed:", error);
+          }
+        }, (error) => {
+          setStatus("Monaco could not load: " + (error.message || error));
+        });
+        const observer = new win.MutationObserver(() => {
+          if (host.isConnected) return;
+          disposed = true;
+          if (editor) {
+            try { editor.dispose(); } catch {}
+            if (this.__penguinSourceEditor === editor) this.__penguinSourceEditor = null;
+          }
+          observer.disconnect();
+        });
+        observer.observe(root, { childList: true, subtree: true });
+      };
+
+      // Capture resource links before Eruda's own click handler. Fetch one
+      // selected resource at a time; browser CORS and proxy rules still apply.
+      if (resources && resources._$el && resources._$el.get && !resources.__penguinMonacoLinks) {
+        const resourceRoot = resources._$el.get(0);
+        if (resourceRoot) {
+          resources.__penguinMonacoLinks = true;
+          resourceRoot.addEventListener("click", async (event) => {
+            const link = event.target && event.target.closest
+              ? event.target.closest(".eruda-js-link,.eruda-css-link")
+              : null;
+            if (!link || !resourceRoot.contains(link)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            const url = link.href || link.getAttribute("href");
+            const type = link.classList.contains("eruda-css-link") ? "css" : "js";
+            const previousText = link.textContent;
+            link.textContent = "Loading source…";
+            try {
+              const response = await win.fetch(url, { credentials: "include" });
+              if (!response.ok) throw new Error("HTTP " + response.status + " " + response.statusText);
+              const sourceText = await response.text();
+              sources._data = { type, val: sourceText, url: response.url || url };
+              sources._render();
+              win.eruda.show("sources");
+            } catch (error) {
+              sources._data = {
+                type: "raw",
+                val: "Unable to read this resource in the page context.\n\nURL: " + url +
+                  "\n\nReason: " + (error && error.message ? error.message : error) +
+                  "\n\nThe browser's same-origin/CORS policy or the proxy may be blocking access. Monaco cannot bypass that restriction.",
+                url
+              };
+              sources._render();
+              win.eruda.show("sources");
+            } finally {
+              if (link.isConnected) link.textContent = previousText;
+            }
+          }, true);
+        }
+      }
+      return true;
+    };
+
+    const initializeErudaHidden = () => {
+      if (win.__penguinErudaInitPending) return true;
+      const run = () => {
+        win.__penguinErudaInitPending = false;
+        try {
+          // Eruda needs a real body. Pop-out srcdoc documents can still be
+          // parsing when their injected scripts finish loading.
+          if (!doc.body || !win.eruda) return false;
+          if (!win.__penguinErudaInitialized) {
+            win.eruda.init({
+              tool: ["console", "elements", "network", "resources", "sources", "info", "snippets"],
+              useShadowDom: true,
+              autoScale: true,
+              defaults: { displaySize: 100, transparency: 1 },
+            });
+            win.__penguinErudaInitialized = true;
+          }
+          // Deliberately do NOT call eruda.show(): the floating entry button
+          // is the only control that should open the panel.
+          installMonacoInConsole();
+          installMonacoInSources();
+          win.__penguinErudaReady = true;
+          return true;
+        } catch (error) {
+          console.warn("[Penguin Pop Out] Eruda initialization failed:", error);
+          return false;
+        }
+      };
+      if (doc.body) return run();
+      win.__penguinErudaInitPending = true;
+      doc.addEventListener("DOMContentLoaded", run, { once: true });
+      return true;
+    };
+
+    if (win.eruda) {
+      win.__penguinErudaLoading = false;
+      return initializeErudaHidden();
+    }
+
+    // Load Eruda as a classic blob script fetched by the Penguin shell.
+    // A normal proxied CDN <script src> is rewritten by Scramjet and, in the
+    // observed failure, Eruda's bundled CommonJS modules were treated as ESM.
+    // Fetching outside the proxied page and injecting a blob avoids that
+    // module rewrite and keeps the debugger from breaking the site itself.
+    const loadErudaBundle = () => {
+      // Cache the source text, never a Blob URL. Blob URLs are single-use
+      // per-document resources and are revoked after each successful load.
+      if (!window.__penguinErudaBundlePromise) {
+        window.__penguinErudaBundlePromise = window.fetch("https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js", {
+          mode: "cors",
+          credentials: "omit",
+          cache: "force-cache"
+        }).then((response) => {
+          if (!response.ok) throw new Error("Eruda CDN returned HTTP " + response.status);
+          return response.text();
+        }).then((source) => {
+          if (!source || source.length < 10000) throw new Error("Eruda bundle response was empty or incomplete");
+          return source;
+        }).catch((error) => {
+          window.__penguinErudaBundlePromise = null;
+          throw error;
+        });
+      }
+      return window.__penguinErudaBundlePromise;
+    };
+
+    loadErudaBundle().then((source) => {
+      // Every target document receives a fresh URL. Reusing a revoked URL
+      // caused Eruda to silently fail on subsequent pop-out frames/pages.
+      const bundleUrl = window.URL.createObjectURL(new window.Blob([source], { type: "text/javascript" }));
+      const script = doc.createElement("script");
+      script.async = true;
+      script.src = bundleUrl;
+      const releaseBundleUrl = () => window.URL.revokeObjectURL(bundleUrl);
+      script.onload = () => {
+        win.__penguinErudaLoading = false;
+        if (!initializeErudaHidden()) {
+          console.warn("[Penguin Pop Out] Eruda loaded, but did not initialize in the page frame.");
+        }
+        window.setTimeout(releaseBundleUrl, 1000);
+      };
+      script.onerror = () => {
+        win.__penguinErudaLoading = false;
+        releaseBundleUrl();
+        console.warn("[Penguin Pop Out] Eruda blob script could not execute in the page frame.");
+      };
+      const parent = doc.head || doc.documentElement;
+      if (!parent) {
+        win.__penguinErudaLoading = false;
+        releaseBundleUrl();
+        return;
+      }
+      parent.appendChild(script);
+    }).catch((error) => {
+      win.__penguinErudaLoading = false;
+      console.warn("[Penguin Pop Out] Could not load Eruda bundle:", error);
+    });
+    return true;
+  } catch (error) {
+    console.debug("[Penguin Pop Out] Eruda injection unavailable in this frame:", error);
+    return false;
+  }
+}
+
 function openPopoutPage() {
   const tab = getActiveTab();
   if (!tab?.frame?.frame) {
@@ -3222,642 +3808,7 @@ function openPopoutPage() {
   }
 
   function installEruda(doc) {
-    try {
-      if (!doc || !doc.defaultView) return false;
-      const win = doc.defaultView;
-      if (win.__penguinErudaReady || win.__penguinErudaLoading) return true;
-      win.__penguinErudaLoading = true;
-
-      const installMonacoInConsole = () => {
-        if (!win.eruda || win.__penguinMonacoConsoleInstalled) return false;
-        const consoleTool = win.eruda.get && win.eruda.get("console");
-        // Eruda's Console owns the original textarea and Execute/Cancel buttons.
-        // Keep those controls intact and mirror Monaco's text into that textarea,
-        // so Eruda's own Execute handler continues to run the code as usual.
-        const input = consoleTool && consoleTool._$input && consoleTool._$input.get(0);
-        const inputContainer = consoleTool && consoleTool._$inputContainer &&
-          consoleTool._$inputContainer.get(0);
-        if (!input || !inputContainer || !input.parentNode) return false;
-
-        win.__penguinMonacoConsoleInstalled = true;
-        const host = doc.createElement("div");
-        host.dataset.penguinMonacoConsole = "true";
-        host.style.cssText = "display:none;width:100%;height:180px;min-height:120px;overflow:hidden;box-sizing:border-box;";
-        input.parentNode.insertBefore(host, input);
-        // Preserve Eruda's textarea as the collapsed Execute-area trigger and
-        // as the value source consumed by its original Execute/Cancel handlers.
-        const originalInputStyle = input.getAttribute("style");
-        const syncVisibility = () => {
-          const expanded = inputContainer.classList.contains("active");
-          host.style.display = expanded ? "block" : "none";
-          if (expanded) {
-            input.style.opacity = "0";
-            input.style.pointerEvents = "none";
-          } else if (originalInputStyle == null) {
-            input.removeAttribute("style");
-          } else {
-            input.setAttribute("style", originalInputStyle);
-          }
-          if (expanded && editor) win.requestAnimationFrame(() => editor.layout());
-        };
-        const observer = new win.MutationObserver(syncVisibility);
-        observer.observe(inputContainer, { attributes: true, attributeFilter: ["class"] });
-
-        let editor = null;
-        const base = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/";
-        const startEditor = () => {
-          try {
-            if (!win.require || !win.require.config) {
-              throw new Error("Monaco AMD loader is unavailable");
-            }
-            win.MonacoEnvironment = {
-              getWorkerUrl: function () {
-                const workerCode =
-                  "self.MonacoEnvironment = {baseUrl: '" + base +
-                  "'}; importScripts('" + base + "vs/base/worker/workerMain.js');";
-                return "data:text/javascript;charset=utf-8," + encodeURIComponent(workerCode);
-              }
-            };
-            win.require.config({ paths: { vs: base + "vs" } });
-            win.require(["vs/editor/editor.main"], () => {
-              if (!host.isConnected) return;
-              editor = win.monaco.editor.create(host, {
-                value: input.value || "",
-                language: "javascript",
-                theme: "vs-dark",
-                automaticLayout: true,
-                minimap: { enabled: false },
-                fontSize: 13,
-                scrollBeyondLastLine: false,
-                wordWrap: "on",
-                lineNumbers: "on",
-                tabSize: 2
-              });
-              editor.onDidChangeModelContent(() => {
-                input.value = editor.getValue();
-                input.dispatchEvent(new win.Event("input", { bubbles: true }));
-              });
-              host.addEventListener("pointerdown", () => {
-                // Eruda expands its native Execute area on textarea focus.
-                input.focus();
-                editor.focus();
-              });
-              const execute = inputContainer.querySelector(".execute");
-              if (execute) {
-                editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, () => {
-                  execute.click();
-                });
-              }
-              syncVisibility();
-            }, error => {
-              console.warn("[Penguin] Monaco editor failed to initialize:", error);
-              host.textContent = "Monaco failed to load. Eruda's original editor is still available.";
-              host.style.color = "#fca5a5";
-            });
-          } catch (error) {
-            console.warn("[Penguin] Monaco editor setup failed:", error);
-            host.textContent = "Monaco unavailable: " + (error.message || error);
-            host.style.color = "#fca5a5";
-          }
-        };
-
-        if (win.monaco && win.monaco.editor) {
-          startEditor();
-        } else if (win.require && win.require.config) {
-          startEditor();
-        } else {
-          let loader = doc.querySelector("script[data-penguin-monaco-loader]");
-          if (loader) {
-            loader.addEventListener("load", startEditor, { once: true });
-          } else {
-            loader = doc.createElement("script");
-            loader.dataset.penguinMonacoLoader = "true";
-            loader.src = base + "vs/loader.js";
-            loader.async = true;
-            loader.onload = startEditor;
-            loader.onerror = () => {
-              host.textContent = "Could not load Monaco. Eruda's original editor remains available.";
-              host.style.color = "#fca5a5";
-            };
-            (doc.head || doc.documentElement).appendChild(loader);
-          }
-        }
-        return true;
-      };
-
-      const installMonacoInSources = () => {
-        if (!win.eruda || win.__penguinMonacoSourcesInstalled) return false;
-        const sources = win.eruda.get && win.eruda.get("sources");
-        const resources = win.eruda.get && win.eruda.get("resources");
-        if (!sources || typeof sources._renderHtml !== "function") return false;
-
-        win.__penguinMonacoSourcesInstalled = true;
-        const base = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/";
-        const loadMonaco = (ready, failed) => {
-          if (win.monaco && win.monaco.editor) {
-            ready();
-            return;
-          }
-          if (win.__penguinMonacoSourcesCallbacks) {
-            win.__penguinMonacoSourcesCallbacks.push({ ready, failed });
-            return;
-          }
-          win.__penguinMonacoSourcesCallbacks = [{ ready, failed }];
-          const finish = (error) => {
-            const callbacks = win.__penguinMonacoSourcesCallbacks || [];
-            win.__penguinMonacoSourcesCallbacks = null;
-            callbacks.forEach((callback) => {
-              try {
-                if (error) callback.failed(error);
-                else callback.ready();
-              } catch (callbackError) {
-                console.warn("[Penguin Sources] Monaco callback failed:", callbackError);
-              }
-            });
-          };
-          const start = () => {
-            try {
-              if (!win.require || !win.require.config) throw new Error("Monaco AMD loader is unavailable");
-              win.MonacoEnvironment = {
-                getWorkerUrl: function () {
-                  const workerCode = "self.MonacoEnvironment = {baseUrl: '" + base +
-                    "'}; importScripts('" + base + "vs/base/worker/workerMain.js');";
-                  return "data:text/javascript;charset=utf-8," + encodeURIComponent(workerCode);
-                }
-              };
-              win.require.config({ paths: { vs: base + "vs" } });
-              win.require(["vs/editor/editor.main"], () => finish(), finish);
-            } catch (error) {
-              finish(error);
-            }
-          };
-          if (win.require && win.require.config) {
-            start();
-            return;
-          }
-          let loader = doc.querySelector("script[data-penguin-monaco-loader]");
-          if (loader) {
-            if (loader.dataset.loaded === "true" && win.require) start();
-            else {
-              loader.addEventListener("load", () => {
-                loader.dataset.loaded = "true";
-                start();
-              }, { once: true });
-              loader.addEventListener("error", () => finish(new Error("Could not load Monaco's AMD loader")), { once: true });
-            }
-            return;
-          }
-          loader = doc.createElement("script");
-          loader.dataset.penguinMonacoLoader = "true";
-          loader.src = base + "vs/loader.js";
-          loader.async = true;
-          loader.onload = () => {
-            loader.dataset.loaded = "true";
-            start();
-          };
-          loader.onerror = () => finish(new Error("Could not download Monaco's AMD loader"));
-          (doc.head || doc.documentElement).appendChild(loader);
-        };
-
-        // Remove only clearly identified Blocksi overlay nodes. Never scan arbitrary
-        // page text, script source, or generic attributes: Google and other sites
-        // legitimately contain words like "administrator" and "chrome-extension".
-        // Running a broad text filter against the live DOM can delete site code and
-        // leave otherwise healthy pages blank.
-        const cleanBlockedMarkup = (root) => {
-          if (!root) return 0;
-          const elements = [];
-          if (root.nodeType === 1) elements.push(root);
-          if (root.querySelectorAll) elements.push(...root.querySelectorAll("*"));
-          let removed = 0;
-          for (const element of elements) {
-            if (!element.isConnected && root === doc) continue;
-            const tag = String(element.localName || element.tagName || "").toLowerCase();
-            if (["script", "style", "link", "meta", "html", "head", "body"].includes(tag)) continue;
-            const id = String(element.id || "").toLowerCase();
-            const classValue = typeof element.className === "string"
-              ? element.className.toLowerCase()
-              : String(element.getAttribute && element.getAttribute("class") || "").toLowerCase();
-            const marker = id + " " + classValue;
-            const isKnownBlocksiOverlay =
-              id === "__blocksi_iframe_blocked__" ||
-              ((id.includes("blocksi") || classValue.includes("blocksi")) &&
-                /(?:blocked|overlay)/.test(marker));
-            if (isKnownBlocksiOverlay) {
-              element.remove();
-              removed++;
-            }
-          }
-          return removed;
-        };
-        cleanBlockedMarkup(doc);
-        if (!win.__penguinBlocksiMarkupObserver && doc.documentElement) {
-          const blocksiObserver = new win.MutationObserver((records) => {
-            if (win.__penguinBlocksiCleanupRunning) return;
-            win.__penguinBlocksiCleanupRunning = true;
-            try {
-              // Scan only changed/inserted subtrees instead of rescanning the
-              // entire page on every mutation (important on dynamic sites).
-              const candidates = new Set();
-              records.forEach((record) => {
-                if (record.type === "childList") {
-                  record.addedNodes.forEach((node) => {
-                    if (node.nodeType === 1) candidates.add(node);
-                  });
-                } else {
-                  const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
-                  if (target) candidates.add(target);
-                }
-              });
-              candidates.forEach((node) => cleanBlockedMarkup(node));
-            } finally {
-              win.__penguinBlocksiCleanupRunning = false;
-            }
-          });
-          blocksiObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
-          win.__penguinBlocksiMarkupObserver = blocksiObserver;
-        }
-
-        const originalRenderDef = sources._renderDef;
-        sources._renderDef = function () {
-          if (this._data || this._isGettingHtml) return;
-          // Eruda's default implementation refetches location.href and can fail
-          // through a proxied origin. Use a live DOM snapshot instead.
-          const doctype = doc.doctype
-            ? "<!DOCTYPE " + doc.doctype.name +
-              (doc.doctype.publicId ? ' PUBLIC "' + doc.doctype.publicId + '"' : "") +
-              (doc.doctype.systemId ? ' "' + doc.doctype.systemId + '"' : "") + ">"
-            : "";
-          const snapshot = doc.documentElement ? doc.documentElement.cloneNode(true) : null;
-          if (snapshot) cleanBlockedMarkup(snapshot);
-          this._html = doctype + (snapshot ? snapshot.outerHTML : "");
-          this._data = { type: "html", val: this._html, url: win.location.href, liveSnapshot: true };
-          this._render();
-        };
-
-        sources._renderCode = function () {
-          const data = this._data || {};
-          if (this.__penguinSourceEditor) {
-            try { this.__penguinSourceEditor.dispose(); } catch {}
-            this.__penguinSourceEditor = null;
-          }
-          this._renderHtml(
-            '<div class="penguin-source-editor" style="height:100%;min-height:260px;display:flex;flex-direction:column;overflow:hidden;position:relative">' +
-              '<div class="penguin-source-toolbar" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 9px;border-bottom:1px solid var(--border,#444);font:12px system-ui">' +
-                '<span class="penguin-source-label" style="flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>' +
-                '<button type="button" data-action="apply" style="padding:5px 9px">Apply</button>' +
-                '<button type="button" data-action="reset" style="padding:5px 9px">Reset</button>' +
-                '<span class="penguin-source-status" role="status" style="width:100%;opacity:.75"></span>' +
-              '</div>' +
-              '<div class="penguin-source-monaco" style="flex:1;min-height:220px;height:calc(100% - 62px);width:100%;overflow:hidden;position:relative;cursor:text;pointer-events:auto"></div>' +
-            '</div>',
-            false
-          );
-          const root = this._$el && this._$el.get ? this._$el.get(0) : null;
-          const host = root && root.querySelector(".penguin-source-monaco");
-          const shadowRoot = root && root.getRootNode && root.getRootNode();
-          if (shadowRoot && shadowRoot.nodeType === 11 && !shadowRoot.querySelector('link[data-penguin-monaco-css]')) {
-            const css = doc.createElement("link");
-            css.rel = "stylesheet";
-            css.href = base + "vs/editor/editor.main.css";
-            css.dataset.penguinMonacoCss = "true";
-            shadowRoot.appendChild(css);
-            const codicons = doc.createElement("link");
-            codicons.rel = "stylesheet";
-            codicons.href = base + "vs/base/browser/ui/codicons/codicon/codicon.css";
-            codicons.dataset.penguinMonacoCss = "true";
-            shadowRoot.appendChild(codicons);
-            const shadowStyle = doc.createElement("style");
-            shadowStyle.dataset.penguinMonacoCss = "true";
-            shadowStyle.textContent = '.penguin-source-monaco,.penguin-source-monaco *{cursor:text!important;pointer-events:auto!important;user-select:text!important;-webkit-user-select:text!important}.penguin-source-monaco .monaco-editor,.penguin-source-monaco .monaco-editor *{box-sizing:content-box}.penguin-source-monaco .inputarea{cursor:text!important;opacity:0!important}.penguin-source-monaco .cursor{visibility:visible!important;opacity:1!important}.penguin-source-monaco .view-lines{cursor:text!important}.penguin-source-monaco .monaco-scrollable-element{overflow:hidden!important}';
-            shadowRoot.appendChild(shadowStyle);
-          }
-          const label = root && root.querySelector(".penguin-source-label");
-          const status = root && root.querySelector(".penguin-source-status");
-          const applyButton = root && root.querySelector('[data-action="apply"]');
-          const resetButton = root && root.querySelector('[data-action="reset"]');
-          if (!host) return;
-          const sourceUrl = data.url || win.location.href;
-          const type = data.type || "raw";
-          const language = type === "js" ? "javascript" : type === "css" ? "css" : type === "html" ? "html" : "plaintext";
-          if (label) label.textContent = sourceUrl + (data.liveSnapshot ? "  •  live DOM snapshot" : "");
-          if (status) status.textContent = "Loading Monaco…";
-          let editor = null;
-          let disposed = false;
-          const originalValue = String(data.val == null ? "" : data.val);
-          const setStatus = (message) => { if (status && status.isConnected) status.textContent = message; };
-          const apply = () => {
-            if (!editor) return;
-            const value = editor.getValue();
-            try {
-              if (type === "css") {
-                let style = Array.from(doc.querySelectorAll("style[data-penguin-source-override]"))
-                  .find((node) => node.dataset.penguinSourceOverride === sourceUrl);
-                if (!style) {
-                  style = doc.createElement("style");
-                  style.dataset.penguinSourceOverride = sourceUrl;
-                  (doc.head || doc.documentElement).appendChild(style);
-                }
-                style.textContent = value;
-                setStatus("CSS applied to the live page. Original stylesheet remains loaded; this override is layered after it.");
-              } else if (type === "js") {
-                const script = doc.createElement("script");
-                script.dataset.penguinSourceEdit = "true";
-                script.textContent = value + "\n//# sourceURL=" + sourceUrl.replace(/[\r\n]/g, "");
-                (doc.head || doc.documentElement).appendChild(script);
-                script.remove();
-                setStatus("JavaScript executed again in the page. This does not replace the original downloaded script or persist after reload.");
-              } else if (type === "html") {
-                if (!win.confirm("Apply the edited HTML to the page body? The current head, loaded scripts, and Eruda panel will be preserved, but body event handlers and runtime state may be affected.")) return;
-                const parsed = new win.DOMParser().parseFromString(value, "text/html");
-                if (!parsed.body) throw new Error("The edited HTML could not be parsed.");
-                cleanBlockedMarkup(parsed);
-                const liveBody = doc.body;
-                if (!liveBody) throw new Error("The current page has no body element.");
-
-                // Patch the existing DOM in place instead of replacing body
-                // children. Reusing nodes preserves event listeners, framework
-                // references, focus, form state, and browser-managed resources.
-                const isProtectedNode = (node) => {
-                  if (!node || node.nodeType !== 1) return false;
-                  const identity = ((node.id || "") + " " +
-                    (typeof node.className === "string" ? node.className : "")).toLowerCase();
-                  return !!node.shadowRoot || identity.includes("eruda") ||
-                    node.hasAttribute("data-eruda") || node.localName === "script";
-                };
-                const sameNodeKind = (live, target) => {
-                  if (!live || !target || live.nodeType !== target.nodeType) return false;
-                  if (live.nodeType === 1) {
-                    return live.namespaceURI === target.namespaceURI &&
-                      live.localName === target.localName;
-                  }
-                  return live.nodeType === 3 || live.nodeType === 8;
-                };
-                const syncElementAttributes = (live, target) => {
-                  Array.from(live.attributes).forEach((attr) => {
-                    if (!target.hasAttributeNS(attr.namespaceURI, attr.localName)) {
-                      live.removeAttributeNS(attr.namespaceURI, attr.localName);
-                    }
-                  });
-                  Array.from(target.attributes).forEach((attr) => {
-                    if (live.getAttributeNS(attr.namespaceURI, attr.localName) !== attr.value) {
-                      live.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
-                    }
-                  });
-                };
-                const patchNode = (live, target) => {
-                  if (!sameNodeKind(live, target)) return false;
-                  if (live.nodeType === 3 || live.nodeType === 8) {
-                    if (live.nodeValue !== target.nodeValue) live.nodeValue = target.nodeValue;
-                    return true;
-                  }
-                  if (isProtectedNode(live) || isProtectedNode(target)) return true;
-                  syncElementAttributes(live, target);
-                  // Keep live input/textarea/select properties. Updating their
-                  // attributes alone must not erase what the user has typed.
-                  if (["input", "textarea", "select"].includes(live.localName)) return true;
-                  const targetChildren = Array.from(target.childNodes).filter((node) =>
-                    !(node.nodeType === 1 && node.localName === "script")
-                  );
-                  const liveChildren = Array.from(live.childNodes);
-                  let cursor = 0;
-                  for (const targetChild of targetChildren) {
-                    while (cursor < liveChildren.length && isProtectedNode(liveChildren[cursor])) cursor++;
-                    const current = liveChildren[cursor] || null;
-                    if (current && sameNodeKind(current, targetChild)) {
-                      patchNode(current, targetChild);
-                      cursor++;
-                    } else {
-                      const inserted = doc.importNode(targetChild, true);
-                      live.insertBefore(inserted, current);
-                    }
-                  }
-                  // Remove stale ordinary nodes, but leave existing scripts and
-                  // debugger-owned nodes connected and untouched.
-                  while (cursor < liveChildren.length) {
-                    const stale = liveChildren[cursor++];
-                    if (stale.parentNode === live && !isProtectedNode(stale)) stale.remove();
-                  }
-                  return true;
-                };
-                patchNode(liveBody, parsed.body);
-                cleanBlockedMarkup(doc);
-                if (parsed.title) doc.title = parsed.title;
-                setStatus("HTML applied in place. Existing nodes, event listeners, form state, loaded scripts, and Eruda UI were preserved where possible. New scripts are not executed.");
-              } else {
-                setStatus("This source type is editable, but has no live Apply operation.");
-              }
-            } catch (error) {
-              setStatus("Apply failed: " + (error && error.message ? error.message : error));
-              console.warn("[Penguin Sources] Apply failed:", error);
-            }
-          };
-          if (applyButton) applyButton.addEventListener("click", apply);
-          if (resetButton) resetButton.addEventListener("click", () => {
-            if (editor) editor.setValue(originalValue);
-            setStatus("Restored the source as originally loaded into this editor.");
-          });
-          loadMonaco(() => {
-            if (disposed || !host.isConnected) return;
-            try {
-              const bounds = host.getBoundingClientRect();
-              if (!bounds.height) host.style.height = "320px";
-              editor = win.monaco.editor.create(host, {
-                value: originalValue,
-                language,
-                theme: "vs-dark",
-                automaticLayout: true,
-                minimap: { enabled: false },
-                fontSize: 13,
-                scrollBeyondLastLine: false,
-                wordWrap: "on",
-                lineNumbers: "on",
-                tabSize: 2,
-                readOnly: false,
-                domReadOnly: false,
-                cursorBlinking: "blink",
-                cursorStyle: "line",
-                renderLineHighlight: "all",
-                mouseWheelZoom: true,
-                contextmenu: true
-              });
-              this.__penguinSourceEditor = editor;
-              win.requestAnimationFrame(() => {
-                try { editor.layout(); editor.focus(); } catch {}
-              });
-              editor.onDidChangeModelContent(() => setStatus("Unsaved edits"));
-              host.addEventListener("pointerdown", () => {
-                try { editor.focus(); } catch {}
-              });
-              // This custom Monaco renderer reads data.val directly, bypassing
-              // Eruda's built-in beautify/raw preview truncation path entirely.
-              setStatus(originalValue.length.toLocaleString() + " characters • full source • no preview truncation • editable");
-              editor.addCommand(win.monaco.KeyMod.CtrlCmd | win.monaco.KeyCode.Enter, apply);
-            } catch (error) {
-              setStatus("Monaco editor creation failed: " + (error.message || error));
-              console.warn("[Penguin Sources] Editor creation failed:", error);
-            }
-          }, (error) => {
-            setStatus("Monaco could not load: " + (error.message || error));
-          });
-          const observer = new win.MutationObserver(() => {
-            if (host.isConnected) return;
-            disposed = true;
-            if (editor) {
-              try { editor.dispose(); } catch {}
-              if (this.__penguinSourceEditor === editor) this.__penguinSourceEditor = null;
-            }
-            observer.disconnect();
-          });
-          observer.observe(root, { childList: true, subtree: true });
-        };
-
-        // Capture resource links before Eruda's own click handler. Fetch one
-        // selected resource at a time; browser CORS and proxy rules still apply.
-        if (resources && resources._$el && resources._$el.get && !resources.__penguinMonacoLinks) {
-          const resourceRoot = resources._$el.get(0);
-          if (resourceRoot) {
-            resources.__penguinMonacoLinks = true;
-            resourceRoot.addEventListener("click", async (event) => {
-              const link = event.target && event.target.closest
-                ? event.target.closest(".eruda-js-link,.eruda-css-link")
-                : null;
-              if (!link || !resourceRoot.contains(link)) return;
-              event.preventDefault();
-              event.stopPropagation();
-              event.stopImmediatePropagation();
-              const url = link.href || link.getAttribute("href");
-              const type = link.classList.contains("eruda-css-link") ? "css" : "js";
-              const previousText = link.textContent;
-              link.textContent = "Loading source…";
-              try {
-                const response = await win.fetch(url, { credentials: "include" });
-                if (!response.ok) throw new Error("HTTP " + response.status + " " + response.statusText);
-                const sourceText = await response.text();
-                sources._data = { type, val: sourceText, url: response.url || url };
-                sources._render();
-                win.eruda.show("sources");
-              } catch (error) {
-                sources._data = {
-                  type: "raw",
-                  val: "Unable to read this resource in the page context.\n\nURL: " + url +
-                    "\n\nReason: " + (error && error.message ? error.message : error) +
-                    "\n\nThe browser's same-origin/CORS policy or the proxy may be blocking access. Monaco cannot bypass that restriction.",
-                  url
-                };
-                sources._render();
-                win.eruda.show("sources");
-              } finally {
-                if (link.isConnected) link.textContent = previousText;
-              }
-            }, true);
-          }
-        }
-        return true;
-      };
-
-      const initializeErudaHidden = () => {
-        if (win.__penguinErudaInitPending) return true;
-        const run = () => {
-          win.__penguinErudaInitPending = false;
-          try {
-            // Eruda needs a real body. Pop-out srcdoc documents can still be
-            // parsing when their injected scripts finish loading.
-            if (!doc.body || !win.eruda) return false;
-            if (!win.__penguinErudaInitialized) {
-              win.eruda.init({
-                tool: ["console", "elements", "network", "resources", "sources", "info", "snippets"],
-                useShadowDom: true,
-                autoScale: true,
-                defaults: { displaySize: 100, transparency: 1 },
-              });
-              win.__penguinErudaInitialized = true;
-            }
-            // Deliberately do NOT call eruda.show(): the floating entry button
-            // is the only control that should open the panel.
-            installMonacoInConsole();
-            installMonacoInSources();
-            win.__penguinErudaReady = true;
-            return true;
-          } catch (error) {
-            console.warn("[Penguin Pop Out] Eruda initialization failed:", error);
-            return false;
-          }
-        };
-        if (doc.body) return run();
-        win.__penguinErudaInitPending = true;
-        doc.addEventListener("DOMContentLoaded", run, { once: true });
-        return true;
-      };
-
-      if (win.eruda) {
-        win.__penguinErudaLoading = false;
-        return initializeErudaHidden();
-      }
-
-      // Load Eruda as a classic blob script fetched by the Penguin shell.
-      // A normal proxied CDN <script src> is rewritten by Scramjet and, in the
-      // observed failure, Eruda's bundled CommonJS modules were treated as ESM.
-      // Fetching outside the proxied page and injecting a blob avoids that
-      // module rewrite and keeps the debugger from breaking the site itself.
-      const loadErudaBundle = () => {
-        // Cache the source text, never a Blob URL. Blob URLs are single-use
-        // per-document resources and are revoked after each successful load.
-        if (!window.__penguinErudaBundlePromise) {
-          window.__penguinErudaBundlePromise = window.fetch("https://cdn.jsdelivr.net/npm/eruda@3.4.3/eruda.js", {
-            mode: "cors",
-            credentials: "omit",
-            cache: "force-cache"
-          }).then((response) => {
-            if (!response.ok) throw new Error("Eruda CDN returned HTTP " + response.status);
-            return response.text();
-          }).then((source) => {
-            if (!source || source.length < 10000) throw new Error("Eruda bundle response was empty or incomplete");
-            return source;
-          }).catch((error) => {
-            window.__penguinErudaBundlePromise = null;
-            throw error;
-          });
-        }
-        return window.__penguinErudaBundlePromise;
-      };
-
-      loadErudaBundle().then((source) => {
-        // Every target document receives a fresh URL. Reusing a revoked URL
-        // caused Eruda to silently fail on subsequent pop-out frames/pages.
-        const bundleUrl = window.URL.createObjectURL(new window.Blob([source], { type: "text/javascript" }));
-        const script = doc.createElement("script");
-        script.async = true;
-        script.src = bundleUrl;
-        const releaseBundleUrl = () => window.URL.revokeObjectURL(bundleUrl);
-        script.onload = () => {
-          win.__penguinErudaLoading = false;
-          if (!initializeErudaHidden()) {
-            console.warn("[Penguin Pop Out] Eruda loaded, but did not initialize in the page frame.");
-          }
-          window.setTimeout(releaseBundleUrl, 1000);
-        };
-        script.onerror = () => {
-          win.__penguinErudaLoading = false;
-          releaseBundleUrl();
-          console.warn("[Penguin Pop Out] Eruda blob script could not execute in the page frame.");
-        };
-        const parent = doc.head || doc.documentElement;
-        if (!parent) {
-          win.__penguinErudaLoading = false;
-          releaseBundleUrl();
-          return;
-        }
-        parent.appendChild(script);
-      }).catch((error) => {
-        win.__penguinErudaLoading = false;
-        console.warn("[Penguin Pop Out] Could not load Eruda bundle:", error);
-      });
-      return true;
-    } catch (error) {
-      console.debug("[Penguin Pop Out] Eruda injection unavailable in this frame:", error);
-      return false;
-    }
+    return installPenguinEruda(doc);
   }
   function syncChromeFrom(main, outerDoc) {
     try {
