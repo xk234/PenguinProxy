@@ -381,7 +381,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     scramjet = new ScramjetController({
-      prefix: basePath,
+      prefix: basePath + "sjx/",
       files: {
         wasm: basePath + "scramjet.wasm.wasm",
         all: basePath + "scramjet.all.js",
