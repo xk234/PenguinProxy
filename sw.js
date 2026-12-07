@@ -10,9 +10,6 @@ self.$scramjet = {
 };
 
 importScripts(basePath + "scramjet.all.js");
-importScripts(
-  "https://cdn.jsdelivr.net/npm/@mercuryworkshop/bare-mux/dist/index.js",
-);
 
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
 const scramjet = new ScramjetServiceWorker({ prefix: basePath + "scramjet/" });
@@ -134,15 +131,6 @@ function currentWisp() {
   return wispPool[wispIndex % wispPool.length];
 }
 
-async function connectWisp(wisp) {
-  const connection = new BareMux.BareMuxConnection(basePath + "bareworker.js");
-  await connection.setTransport(
-    "https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-transport@2.1.28/dist/index.mjs",
-    [{ wisp }],
-  );
-scramjet.client = new BareMux.BareClient();
-  return connection;
-}
 
 self.addEventListener("message", ({ data }) => {
   if (data.type === "config" && data.wispurl) {
@@ -180,13 +168,6 @@ scramjet.addEventListener("request", async (e) => {
       }
     }
 
-    if (!scramjet.client) {
-      await configReadyPromise;
-      const wisp = currentWisp();
-      if (!wisp) return new Response("WISP URL missing", { status: 500 });
-      await connectWisp(wisp);
-    }
-
     const MAX_RETRIES = Math.max(wispPool.length, 1);
     let lastErr;
 
@@ -221,11 +202,6 @@ scramjet.addEventListener("request", async (e) => {
           errMsg.includes("network");
         if (!isRetryable || i === MAX_RETRIES || e.method !== "GET") break;
         wispIndex++;
-        if (wispPool.length > 1) {
-          try {
-            await connectWisp(currentWisp());
-          } catch (e) {}
-        }
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
     }
