@@ -227,6 +227,26 @@ self.addEventListener("fetch", (event) => {
           if (cached) return cached;
         } catch {}
       }
+      // Penguin's New Tab is a same-origin app document. Serve it directly
+      // before Scramjet initialization/routing so it can never be mistaken for
+      // a proxied destination or depend on BareMux being ready.
+      const requestUrl = new URL(event.request.url);
+      const newTabPath = new URL("NT.html", self.registration.scope).pathname;
+      if (event.request.method === "GET" && requestUrl.origin === self.location.origin && requestUrl.pathname === newTabPath) {
+        try {
+          const shell = await caches.open(PENGUIN_SHELL_CACHE);
+          const cachedNewTab = await shell.match(event.request, { ignoreSearch: true });
+          if (cachedNewTab) return cachedNewTab;
+          return await fetch(event.request, { redirect: "follow" });
+        } catch (error) {
+          console.error("[Penguin SW] New Tab document fetch failed:", error);
+          return new Response("Penguin New Tab could not be loaded.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
+        }
+      }
+
       try {
         await scramjet.loadConfig();
       } catch (error) {
@@ -252,14 +272,6 @@ self.addEventListener("fetch", (event) => {
       }
 
       try {
-        // Keep the built-in New Tab document out of Scramjet routing. It is a
-        // same-origin app page, not a remote page to proxy.
-        const requestUrl = new URL(event.request.url);
-        if (requestUrl.origin === self.location.origin && requestUrl.pathname === new URL("NT.html", self.registration.scope).pathname) {
-          const shell = await caches.open(PENGUIN_SHELL_CACHE);
-          const cachedNewTab = await shell.match(event.request, { ignoreSearch: true });
-          if (cachedNewTab) return cachedNewTab;
-        }
         return await fetch(event.request, { redirect: "follow" });
       } catch (error) {
         console.error("[Scramjet SW] Direct request failed:", error);
