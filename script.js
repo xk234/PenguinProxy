@@ -2053,7 +2053,6 @@ function createTab(makeActive = true) {
 
     injectAudioDetector(frame.frame);
     injectSandboxCloak(frame.frame);
-    setTimeout(() => toggleDevTools(frame.frame.contentWindow), 250);
 
     try {
       const href = String(
