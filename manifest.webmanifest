@@ -1,0 +1,17 @@
+{
+  "id": "./penguin.html",
+  "name": "PenguinProxy",
+  "short_name": "Penguin",
+  "description": "Installable proxy browser with a local offline page library.",
+  "start_url": "./penguin.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
