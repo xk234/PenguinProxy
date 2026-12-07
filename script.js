@@ -2053,7 +2053,7 @@ function createTab(makeActive = true) {
 
     injectAudioDetector(frame.frame);
     injectSandboxCloak(frame.frame);
-    if (tab.id === activeTabId) setTimeout(() => toggleDevTools(), 250);
+    setTimeout(() => toggleDevTools(frame.frame.contentWindow), 250);
 
     try {
       const href = String(
@@ -2936,8 +2936,8 @@ function setWisp(url) {
   setTimeout(() => location.reload(), 600);
 }
 
-function toggleDevTools() {
-  const win = getActiveTab()?.frame.frame.contentWindow;
+function toggleDevTools(targetWindow = null) {
+  const win = targetWindow || getActiveTab()?.frame.frame.contentWindow;
   if (!win) return;
   if (win.eruda) {
     try {
