@@ -1,4 +1,4 @@
-const PENGUIN_SHELL_CACHE = "penguin-pwa-shell-v1";
+const PENGUIN_SHELL_CACHE = "penguin-pwa-shell-v2";
 const PENGUIN_OFFLINE_CACHE = "penguin-offline-pages-v1";
 const PENGUIN_OFFLINE_DB = "penguin-offline-library";
 const PENGUIN_OFFLINE_DB_VERSION = 2;
