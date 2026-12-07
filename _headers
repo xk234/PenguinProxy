@@ -1,0 +1,6 @@
+/*
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+  Access-Control-Allow-Headers: *
+  Cross-Origin-Resource-Policy: cross-origin
+  Content-Security-Policy: frame-ancestors 'self' https://yuki-os-xk.pages.dev https://yuki-os-xk-alt.pages.dev https://yuki-os-xk.vercel.app https://yuki-os-xk-alt.vercel.app https://xclounkit234x.github.io https://xk234.github.io https://yuki-os-xk.web.app;

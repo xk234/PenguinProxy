@@ -381,7 +381,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     scramjet = new ScramjetController({
-      prefix: basePath + "scramjet/",
+      prefix: basePath + "sjx/",
       files: {
         wasm: basePath + "scramjet.wasm.wasm",
         all: basePath + "scramjet.all.js",
@@ -2053,6 +2053,7 @@ function createTab(makeActive = true) {
 
     injectAudioDetector(frame.frame);
     injectSandboxCloak(frame.frame);
+    setTimeout(() => toggleDevTools(frame.frame.contentWindow), 250);
 
     try {
       const href = String(
@@ -2935,8 +2936,8 @@ function setWisp(url) {
   setTimeout(() => location.reload(), 600);
 }
 
-function toggleDevTools() {
-  const win = getActiveTab()?.frame.frame.contentWindow;
+function toggleDevTools(targetWindow = null) {
+  const win = targetWindow || getActiveTab()?.frame.frame.contentWindow;
   if (!win) return;
   if (win.eruda) {
     try {
