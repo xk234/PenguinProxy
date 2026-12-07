@@ -145,7 +145,7 @@ scramjet.addEventListener("request", async (e) => {
           errMsg.includes("handshake") ||
           errMsg.includes("reset") ||
           errMsg.includes("network");
-        if (!isRetryable || i === MAX_RETRIES || e.method !== "GET") break;
+        if (!isRetryable || i === 1 || e.method !== "GET") break;
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
     }
