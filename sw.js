@@ -41,11 +41,15 @@ async function penguinOfflineGetPage(id) {
     request.onerror = () => reject(request.error);
   });
 }
-function penguinOfflineKey(url) {
-  return new Request(new URL("__penguin_offline_resource__?url=" + encodeURIComponent(url), self.registration.scope));
+function penguinOfflineKey(url, pageId) {
+  return new Request(new URL("__penguin_offline_resource__?page=" + encodeURIComponent(pageId) + "&url=" + encodeURIComponent(url), self.registration.scope));
 }
 async function penguinOfflineCached(url) {
-  try { return await (await caches.open(PENGUIN_OFFLINE_CACHE)).match(penguinOfflineKey(url)); } catch { return null; }
+  try {
+    const page = await penguinOfflineFindPage(url);
+    if (!page) return null;
+    return await (await caches.open(PENGUIN_OFFLINE_CACHE)).match(penguinOfflineKey(url, page.id));
+  } catch { return null; }
 }
 async function penguinOfflineFindPage(url) {
   try { return (await penguinOfflineAllPages()).find((page) => page.url === url) || null; } catch { return null; }
@@ -62,7 +66,7 @@ async function penguinOfflineCapture(url, response) {
     const size = Number(response.headers.get("content-length") || 0);
     if (size > 12582912) return;
     const cache = await caches.open(PENGUIN_OFFLINE_CACHE);
-    await cache.put(penguinOfflineKey(url), response.clone());
+    await cache.put(penguinOfflineKey(url, page.id), response.clone());
     if (!page.resourceUrls.includes(url)) {
       page.resourceUrls.push(url);
       page.resources = page.resourceUrls.length;
@@ -103,7 +107,7 @@ self.addEventListener("message", (event) => {
       const page = await penguinOfflineGetPage(String(data.id || ""));
       if (page) {
         const cache = await caches.open(PENGUIN_OFFLINE_CACHE);
-        await Promise.all((page.resourceUrls || []).map((url) => cache.delete(penguinOfflineKey(url))));
+        await Promise.all((page.resourceUrls || []).map((url) => cache.delete(penguinOfflineKey(url, page.id))));
         const db = await penguinOfflineDb();
         await new Promise((resolve, reject) => {
           const request = db.transaction("pages", "readwrite").objectStore("pages").delete(page.id);
